@@ -88,7 +88,6 @@ brew "typescript-language-server"
 brew "gopls"
 
 # ── Apps ──────────────────────────────────────────────────────────────────────
-cask "bitwarden"
 cask "1password"
 cask "1password-cli"     # `op`; every agent use asks first (Claude policy)
 cask "secretive"        # SSH keys in the Secure Enclave
@@ -99,7 +98,6 @@ cask "cloudflare-warp"   # Cloudflare WARP / Zero Trust client (installer may as
 cask "logi-options+"
 cask "little-snitch"
 cask "keka"
-cask "iina"
 cask "firefox"
 cask "bruno"             # API client; collections are plain files in the repo
 cask "dbgate"            # database client; its saved connections (~/.dbgate) are hidden from agents
@@ -110,14 +108,6 @@ cask "linear"
 cask "notion"
 cask "slack"
 cask "zoom"
-cask "discord"
-cask "signal"
-cask "telegram"
-cask "whatsapp"
-cask "spotify"
-cask "plex"              # client only
-cask "steam"
-cask "battle-net"
 
 # ── Fonts ─────────────────────────────────────────────────────────────────────
 cask "font-jetbrains-mono-nerd-font"

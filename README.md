@@ -9,8 +9,8 @@ repository**; it is asked for once and kept on the machine.
 
 ## Bootstrap a new Mac
 
-This is my setup. To use it, fork the repository and trim the `Brewfile` (it includes my apps
-and games) and `claude/plugins.txt` to taste; everything personal is asked at first run.
+This is my setup. To use it, fork the repository and trim the `Brewfile` (it includes the work
+apps I use) and `claude/plugins.txt` to taste; everything personal is asked at first run.
 
 ```sh
 xcode-select --install          # Command Line Tools
@@ -59,7 +59,7 @@ Then, in order (these need an Apple ID, sudo or a GUI):
 | Containers | Colima (VM with 4 CPUs, 8 GB, sharing only `~/Code`, started at login) + Docker CLI, Compose and Buildx; Apple `container` + `container-compose` (defaults in `~/.config/container/config.toml`) |
 | Kubernetes | kubectl + kubecolor, k9s, kubectx/kubens, stern, helm |
 | Infrastructure | `tenv` (Terraform/OpenTofu per `.terraform-version`), gcloud, `cloud-sql-proxy`, Cloudflare `cf` and WARP |
-| Security | Secretive, Bitwarden, Little Snitch, Tailscale |
+| Security | Secretive, 1Password, Little Snitch, Tailscale |
 
 ## Agentic development
 
