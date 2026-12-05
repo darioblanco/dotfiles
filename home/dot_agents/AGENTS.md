@@ -54,6 +54,8 @@ repository's own commands for formatting, linting, type checks and tests.
   credentials, data or clusters unless I ask.
 - Other agents may be working in parallel. Leave changes you didn't make alone, mention them,
   and stage only your own files.
+- Before saying you're done, find and stop every process you or your subagents started (dev
+  servers, watchers, test runners). Leave everyone else's alone.
 
 ## Git and review
 - Conventional Commits, small and focused. Don't mix refactors with behaviour changes in one
