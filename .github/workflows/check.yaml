@@ -21,12 +21,15 @@ jobs:
       - name: Brewfile parses
         run: brew bundle list --file=Brewfile --all >/dev/null
       - name: dotfiles render
+        # Since chezmoi 2.74.1, `init --apply` reloads the template data from the config file,
+        # which `--dry-run` never writes. Write the config on the throwaway runner, then render.
         run: |
-          chezmoi init --apply --dry-run --source "$PWD" \
+          chezmoi init --source "$PWD" \
             --promptString "Full name for git commits=CI" \
             --promptString "Personal git email=ci" \
             --promptString "Work git email (leave empty to skip)=work" \
             --promptString "Directory holding work repos=/tmp/work"
+          chezmoi apply --dry-run --source "$PWD"
       - name: Claude settings merge keeps existing keys
         run: |
           echo '{"enabledPlugins":{"a@b":true},"hooks":{"SessionStart":[]}}' |
