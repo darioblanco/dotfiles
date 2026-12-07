@@ -1,0 +1,337 @@
+#!/bin/sh
+# git-worktree-sweep: removes the git worktrees whose work is already on GitHub, so the ones agents
+# (Claude Code, Codex) and people leave behind don't fill the disk.
+#
+# A linked worktree is removed only when all of these hold:
+# - git reports no changes and no untracked files in it, and no rebase, merge or bisect is under
+#   way;
+# - its ignored files are only ones that rebuild (node_modules, build output, caches), so an
+#   .env, a local database or another worktree inside it keeps it;
+# - no running process works inside it (its working directory, or a path on its command line);
+# - it isn't locked, or its lock is Claude Code's and names a process that no longer runs;
+# - it is on a branch whose pull request was merged or closed at exactly the commit it holds,
+#   and no pull request of that branch is open; or it is detached at a commit already on the
+#   remote's default branch, and was made over a day ago (a new one may be about to get work).
+# It is removed with `git worktree remove`; its branch stays. Main checkouts are never touched,
+# and neither is the record of a worktree whose folder is missing.
+#
+# Usage: git-worktree-sweep [--dry-run] [--throttle MINUTES] [--log] [PATH...]
+#        git-worktree-sweep --hook < session.json
+#   PATH        a repository, a path inside one of its worktrees, or a folder searched four
+#               levels deep for repositories. Default: $GIT_WORKTREE_SWEEP_ROOTS (separated by
+#               colons), else ~/Code.
+#   --dry-run   list what would be removed, remove nothing.
+#   --throttle  skip a repository swept less than MINUTES ago.
+#   --log       append what was removed, skipped or failed, with the time, to
+#               ~/Library/Logs/git-worktree-sweep.log, instead of printing every worktree.
+#   --hook      for a Claude Code or Codex SessionStart hook: read the session's JSON and, if its
+#               folder is in a repository, sweep that repository in the background (at most
+#               hourly, with --log). Prints nothing.
+# Prints one line per worktree removed or kept, with the reason. Needs git, gh, lsof and ps, and
+# refuses to run where it can't see other processes (inside a sandbox). It can't see a container
+# that mounts a worktree, or a file opened there by a process working elsewhere.
+set -u
+
+dry_run=false
+throttle=0
+log=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--dry-run) dry_run=true ;;
+	--log) log=$HOME/Library/Logs/git-worktree-sweep.log ;;
+	--hook)
+		# The session's working directory, from {"cwd": "..."}; anything else is ignored.
+		cwd=$(sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+		if [ -n "$cwd" ] && git -C "$cwd" rev-parse --git-dir >/dev/null 2>&1; then
+			nohup sh "$0" --log --throttle 60 "$cwd" >/dev/null 2>&1 </dev/null &
+		fi
+		exit 0
+		;;
+	--throttle)
+		throttle=${2:?--throttle needs a number of minutes}
+		shift
+		;;
+	-h | --help)
+		sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+		exit 0
+		;;
+	--)
+		shift
+		break
+		;;
+	-*)
+		echo "git-worktree-sweep: unknown option $1" >&2
+		exit 64
+		;;
+	*) break ;;
+	esac
+	shift
+done
+if [ $# -eq 0 ]; then
+	roots=${GIT_WORKTREE_SWEEP_ROOTS:-$HOME/Code}
+	old_ifs=$IFS
+	IFS=:
+	# shellcheck disable=SC2086 # split the roots on colons
+	set -- $roots
+	IFS=$old_ifs
+fi
+
+# Whether a worktree is in use, and whether an agent's lock is stale, both need to see every
+# process. A sandbox hides them, and then every check would wrongly pass: stop instead.
+processes=$(LC_ALL=en_US.UTF-8 lsof -w -d cwd -Fp 2>/dev/null | grep -c '^p')
+if ! ps -p 1 >/dev/null 2>&1 || [ "${processes:-0}" -lt 3 ]; then
+	echo "git-worktree-sweep: can't see other processes (in a sandbox?); nothing removed" >&2
+	exit 1
+fi
+
+stamps=${XDG_CACHE_HOME:-$HOME/.cache}/git-worktree-sweep
+
+say() {
+	if [ -z "$log" ]; then
+		printf '%s\n' "$*"
+	else
+		case $1 in kept*) return ;; esac
+		mkdir -p "$(dirname "$log")"
+		printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$log"
+	fi
+}
+
+# The main checkout of each repository PATH names, one per line. Bare repositories and
+# submodules, whose git folder isn't <checkout>/.git, are left out.
+repositories() {
+	for path in "$@"; do
+		if common=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+			printf '%s\n' "$common"
+		else
+			find "$path" -maxdepth 4 \( -name node_modules -o -name .worktrees \) -prune -o \
+				-type d -name .git -print 2>/dev/null
+		fi
+	done | sort -u | while IFS= read -r common; do
+		case $common in */.git) [ -d "$common" ] && printf '%s\n' "${common%/.git}" ;; esac
+	done
+}
+
+# Whether a process is working in the folder $1 (resolved), now: its working directory is there,
+# or its command line names a path in it (a dev server, an editor opened on the folder). Reading
+# every open file would take seconds; a file opened from elsewhere, or a container that mounts the
+# folder, isn't seen. lsof prints paths as they are only in a UTF-8 locale.
+in_use() {
+	{
+		LC_ALL=en_US.UTF-8 lsof -w -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'
+		ps -axww -o command= 2>/dev/null
+	} | P=$1 awk '
+		$0 == ENVIRON["P"] { f = 1 }
+		{ i = index($0, ENVIRON["P"]); if (i && substr($0, i + length(ENVIRON["P"]), 1) ~ /^(\/|[[:space:]]|$)/) f = 1 }
+		END { exit !f }'
+}
+
+# Claude Code locks the worktrees it makes with "claude agent <name> (pid <n> start ...)". Such a
+# lock is stale when that process has exited; any other lock is someone's and is kept.
+stale_lock() {
+	pid=$(printf '%s' "$1" | sed -n 's/^claude agent .*(pid \([0-9][0-9]*\) .*/\1/p')
+	[ -n "$pid" ] && ! ps -p "$pid" >/dev/null 2>&1
+}
+
+# Whether path $1 is something that rebuilds: one of its folders or its name is a dependency,
+# build-output or cache name.
+rebuilds() {
+	old_ifs=$IFS
+	IFS=/
+	set -f
+	# shellcheck disable=SC2086 # split the path on slashes
+	set -- $1
+	set +f
+	IFS=$old_ifs
+	for part in "$@"; do
+		case $part in
+		node_modules | .turbo | .next | .nuxt | .svelte-kit | .expo | .wrangler | .vercel | dist | dist-* | \
+			build | out | target | coverage | coverage-* | storybook-static | .dart_tool | .gradle | .cxx | \
+			Pods | .terraform | .venv | venv | __pycache__ | .pytest_cache | .mypy_cache | .ruff_cache | \
+			.tox | .cache | .parcel-cache | .eslintcache | .cc-writes | .flutter-plugins* | .DS_Store | *.tsbuildinfo | *.pyc)
+			return 0
+			;;
+		esac
+	done
+	return 1
+}
+
+# The first ignored file in worktree $1 that doesn't rebuild, if any. A folder git reports as
+# ignored is judged by the files in it, up to 2000 of them; past that, it is kept.
+unrebuildable() {
+	git -C "$1" status --porcelain --ignored=matching --untracked-files=normal 2>/dev/null |
+		sed -n 's/^!! //p' | while IFS= read -r ignored; do
+		if rebuilds "$ignored"; then
+			case $ignored in
+			*/) ;;
+			*) continue ;;
+			esac
+			# Package folders are only ever installed; anything else could also hold a clone, an
+			# env file or a local database.
+			case ${ignored%/} in
+			node_modules | */node_modules | .venv | */.venv | Pods | */Pods | .gradle | */.gradle | \
+				.terraform | */.terraform | .dart_tool | */.dart_tool) continue ;;
+			esac
+			found=$(cd "$1" && find "$ignored" \( -name .git -o -name '.env' -o -name '.env.*' -o \
+				-name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) -print 2>/dev/null | head -n 1)
+			if [ -n "$found" ]; then
+				printf '%s\n' "$found"
+				break
+			fi
+			continue
+		fi
+		case $ignored in
+		*/)
+			found=$(cd "$1" && find "$ignored" -type f 2>/dev/null | head -n 2001 | {
+				n=0
+				while IFS= read -r file; do
+					n=$((n + 1))
+					if [ $n -gt 2000 ] || ! rebuilds "$file"; then
+						printf '%s\n' "$file"
+						break
+					fi
+				done
+			})
+			;;
+		*) found=$ignored ;;
+		esac
+		if [ -n "$found" ]; then
+			printf '%s\n' "$found"
+			break
+		fi
+	done
+}
+
+# Why worktree $1 must stay whatever its branch, or nothing.
+busy() {
+	gitdir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || {
+		echo "git can't read it"
+		return
+	}
+	for state in rebase-merge rebase-apply BISECT_LOG MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+		if [ -e "$gitdir/$state" ]; then
+			echo "a rebase, merge or bisect is under way"
+			return
+		fi
+	done
+	if ! changes=$(git -C "$1" status --porcelain --untracked-files=normal --ignore-submodules=none 2>/dev/null) ||
+		[ -n "$changes" ]; then
+		echo "uncommitted changes"
+		return
+	fi
+	ignored=$(unrebuildable "$1")
+	[ -z "$ignored" ] || echo "ignored files that may not rebuild ($ignored)"
+}
+
+sweep() {
+	repo=$1
+	stamp=$stamps/$(printf '%s' "$repo" | cksum | cut -d' ' -f1)
+	if [ "$throttle" -gt 0 ] && [ -n "$(find "$stamp" -mmin "-$throttle" 2>/dev/null)" ]; then
+		return
+	fi
+	# One sweep of a repository at a time: a session hook and the nightly run, or two sessions
+	# starting together, would otherwise race. A lock left by a killed run lapses after an hour.
+	mkdir -p "$stamps"
+	if [ -n "$(find "$stamp.lock" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
+		rmdir "$stamp.lock" 2>/dev/null
+	fi
+	mkdir "$stamp.lock" 2>/dev/null || return
+	sweep_repo "$repo"
+	$dry_run || touch "$stamp"
+	rmdir "$stamp.lock"
+}
+
+sweep_repo() {
+	repo=$1
+	# One line per linked worktree (the first entry is the main checkout): path, commit, branch
+	# and lock reason, tab-separated, with "-" for no branch (detached) and no lock. A tab is
+	# whitespace to `read`, so an empty field would shift the ones after it.
+	worktrees=$(git -C "$repo" worktree list --porcelain 2>/dev/null | awk '
+		/^worktree / { path = substr($0, 10); head = ""; branch = "-"; lock = "-"; n++ }
+		/^HEAD / { head = substr($0, 6) }
+		/^branch / { branch = substr($0, 19) }
+		/^locked/ { lock = substr($0, 8); if (lock == "") lock = "locked" }
+		/^$/ { if (n > 1) printf "%s\t%s\t%s\t%s\n", path, head, branch, lock }
+	')
+	[ -n "$worktrees" ] || return
+	if ! prs=$(cd "$repo" && gh pr list --state all --limit 1000 \
+		--json headRefName,headRefOid,state --jq '.[] | [.headRefName, .headRefOid, .state] | @tsv' 2>/dev/null); then
+		say "skipped $repo: gh can't list its pull requests"
+		return
+	fi
+	default=$(git -C "$repo" rev-parse -q --verify refs/remotes/origin/HEAD)
+	paths=$(printf '%s\n' "$worktrees" | cut -f1)
+	tab=$(printf '\t')
+	printf '%s\n' "$worktrees" | while IFS=$tab read -r path head branch lock; do
+		[ -d "$path" ] || continue
+		real=$(cd "$path" && pwd -P)
+		unlock=false
+		if [ "$lock" != "-" ]; then
+			if stale_lock "$lock"; then
+				unlock=true
+			else
+				say "kept $path: locked ($lock)"
+				continue
+			fi
+		fi
+		if printf '%s\n' "$paths" | P=$path awk 'index($0, ENVIRON["P"] "/") == 1 { f = 1 } END { exit !f }'; then
+			say "kept $path: another worktree is inside it"
+			continue
+		fi
+		if in_use "$real"; then
+			say "kept $path: a running process is inside it"
+			continue
+		fi
+		why=$(busy "$path")
+		if [ -n "$why" ]; then
+			say "kept $path: $why"
+			continue
+		fi
+		if [ "$branch" != "-" ]; then
+			states=$(printf '%s\n' "$prs" | B=$branch H=$head awk -F'\t' '
+				# "" makes each comparison a string one: "1e5" and "100000" are not the same branch.
+				$1 "" == ENVIRON["B"] "" && $3 == "OPEN" { open = 1 }
+				$1 "" == ENVIRON["B"] "" && $2 "" == ENVIRON["H"] "" && ($3 == "MERGED" || $3 == "CLOSED") { done = tolower($3) }
+				END { if (open) print "open"; else if (done) print done }')
+			case $states in
+			open)
+				say "kept $path: its pull request is open"
+				continue
+				;;
+			merged | closed) why="pull request $states at this commit" ;;
+			*)
+				say "kept $path: no merged or closed pull request at this commit"
+				continue
+				;;
+			esac
+		elif [ -n "$(find "$path/.git" -mmin -1440 2>/dev/null)" ]; then
+			say "kept $path: detached, made less than a day ago"
+			continue
+		elif [ -n "$default" ] && git -C "$repo" merge-base --is-ancestor "$head" "$default" 2>/dev/null; then
+			why="detached at a commit on the default branch"
+		else
+			say "kept $path: detached at a commit not on the default branch"
+			continue
+		fi
+		if $dry_run; then
+			say "would remove $path ($why)"
+			continue
+		fi
+		# The checks above took time: check again what could have changed meanwhile.
+		if [ "$(git -C "$path" rev-parse HEAD 2>/dev/null)" != "$head" ] || in_use "$real" ||
+			[ -n "$(busy "$path")" ]; then
+			say "kept $path: it changed during the sweep"
+			continue
+		fi
+		$unlock && git -C "$repo" worktree unlock "$path"
+		if error=$(git -C "$repo" worktree remove "$path" 2>&1); then
+			say "removed $path ($why)"
+		else
+			$unlock && [ -d "$path" ] && git -C "$repo" worktree lock --reason "$lock" "$path" 2>/dev/null
+			say "failed $path: git couldn't remove it: $error"
+		fi
+	done
+}
+
+repositories "$@" | while IFS= read -r repo; do
+	sweep "$repo"
+done

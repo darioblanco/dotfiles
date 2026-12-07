@@ -1,0 +1,241 @@
+#!/bin/sh
+# Builds throwaway repositories with one worktree per case, runs git-worktree-sweep with a fake
+# gh, and checks which worktrees it removed. Run it outside the Claude sandbox: the sweep refuses
+# to run where it can't see other processes.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
+sweep="$here/../home/dot_local/bin/executable_git-worktree-sweep"
+tmp=$(mktemp -d)
+tmp=$(cd "$tmp" && pwd -P)
+inuse_pid=
+named_pid=
+cleanup() {
+	for pid in $inuse_pid $named_pid; do
+		{ kill "$pid" && wait "$pid"; } 2>/dev/null || true
+	done
+	chmod -R u+w "$tmp" 2>/dev/null || true
+	rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export XDG_CACHE_HOME="$tmp/cache"
+
+# The fake gh checks it was asked for every pull request and prints those of $FAKE_GH_PRS as the
+# real one prints them with the script's --jq: branch, head commit and state, tab-separated.
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/gh" <<'EOF'
+#!/bin/sh
+if [ -n "${FAKE_GH_FAIL:-}" ]; then
+	echo "gh: not logged in" >&2
+	exit 1
+fi
+case " $* " in *" pr list "*"--state all "*"headRefName,headRefOid,state"*) ;; *) echo "unexpected gh $*" >&2; exit 2 ;; esac
+cat "$FAKE_GH_PRS"
+EOF
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH"
+export FAKE_GH_PRS="$tmp/prs.tsv"
+
+git init -q --bare -b main "$tmp/origin.git"
+git clone -q "$tmp/origin.git" "$tmp/repo" 2>/dev/null
+repo="$tmp/repo"
+echo one >"$repo/tracked.txt"
+git -C "$repo" add tracked.txt
+git -C "$repo" commit -q -m first
+git -C "$repo" push -q origin main
+git -C "$repo" remote set-head origin main
+# Ignored in every worktree: rebuildable folders and an env file.
+printf 'node_modules/\n.env\nbuild/\n.claude/\n.local/\n' >"$repo/.git/info/exclude"
+# Hiding untracked files must not hide them from the sweep.
+git -C "$repo" config status.showUntrackedFiles no
+
+# new_worktree BRANCH [FOLDER]: a worktree on BRANCH, in $tmp/wt/FOLDER (BRANCH by default),
+# with one commit of its own; prints its commit.
+new_worktree() {
+	dir="$tmp/wt/${2:-$1}"
+	git -C "$repo" worktree add -q -b "$1" "$dir" main
+	git -C "$dir" commit -q --allow-empty -m "$1"
+	git -C "$dir" rev-parse HEAD
+}
+pr() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$FAKE_GH_PRS"; }
+: >"$FAKE_GH_PRS"
+
+pr merged "$(new_worktree merged)" MERGED
+pr closed "$(new_worktree closed)" CLOSED
+pr open "$(new_worktree open)" OPEN
+# An earlier pull request of the branch was closed at this commit, and a new one is open.
+reopened=$(new_worktree reopened)
+pr reopened "$reopened" CLOSED
+pr reopened "$reopened" OPEN
+new_worktree no-pr >/dev/null
+pr spaced "$(new_worktree spaced "with space")" MERGED
+
+old=$(new_worktree moved-on)
+pr moved-on "$old" MERGED
+git -C "$tmp/wt/moved-on" commit -q --allow-empty -m "after the merge"
+
+pr untracked "$(new_worktree untracked)" MERGED
+echo work >"$tmp/wt/untracked/notes.txt"
+pr changed "$(new_worktree changed)" MERGED
+echo two >"$tmp/wt/changed/tracked.txt"
+
+pr rebuildable "$(new_worktree rebuildable)" MERGED
+mkdir -p "$tmp/wt/rebuildable/node_modules" "$tmp/wt/rebuildable/app/node_modules"
+echo dependency >"$tmp/wt/rebuildable/node_modules/x.js"
+echo dependency >"$tmp/wt/rebuildable/app/node_modules/y.js"
+pr env-file "$(new_worktree env-file)" MERGED
+echo SECRET=local >"$tmp/wt/env-file/.env"
+# An ignored folder is judged by what is in it.
+pr claude-cache "$(new_worktree claude-cache)" MERGED
+mkdir -p "$tmp/wt/claude-cache/.claude/.cc-writes"
+echo x >"$tmp/wt/claude-cache/.claude/.cc-writes/x"
+pr local-keys "$(new_worktree local-keys)" MERGED
+mkdir -p "$tmp/wt/local-keys/.local/cache"
+echo key >"$tmp/wt/local-keys/.local/keys"
+
+# A rebuildable-named folder is still searched for what would be lost: a clone or an env file.
+pr build-env "$(new_worktree build-env)" MERGED
+mkdir -p "$tmp/wt/build-env/build/config"
+echo SECRET=local >"$tmp/wt/build-env/build/config/.env"
+
+# A worktree nested in an ignored, rebuildable folder of another: removing the outer one would
+# take the inner one's work with it.
+pr outer "$(new_worktree outer)" MERGED
+git -C "$repo" worktree add -q -b inner "$tmp/wt/outer/build/inner" main
+echo work >"$tmp/wt/outer/build/inner/notes.txt"
+
+pr in-use "$(new_worktree in-use)" MERGED
+mkdir -p "$tmp/wt/in-use/sub dir"
+(cd "$tmp/wt/in-use/sub dir" && exec sleep 100000) >/dev/null 2>&1 &
+inuse_pid=$!
+# A process working elsewhere that names a file in the worktree on its command line.
+pr named "$(new_worktree named)" MERGED
+(cd / && exec perl -e 'sleep 100000' "$tmp/wt/named/server.js") >/dev/null 2>&1 &
+named_pid=$!
+# A worktree whose path is only the start of the one that process names: not in use.
+pr nam "$(new_worktree nam)" MERGED
+
+sleep 0 &
+dead_pid=$!
+wait "$dead_pid"
+pr stale-lock "$(new_worktree stale-lock)" MERGED
+git -C "$repo" worktree lock --reason "claude agent agent-a1 (pid $dead_pid start Mon Jan 1 00:00:00 2026)" "$tmp/wt/stale-lock"
+pr live-lock "$(new_worktree live-lock)" MERGED
+git -C "$repo" worktree lock --reason "claude agent agent-a2 (pid $$ start Mon Jan 1 00:00:00 2026)" "$tmp/wt/live-lock"
+pr own-lock "$(new_worktree own-lock)" MERGED
+git -C "$repo" worktree lock --reason "keep this one" "$tmp/wt/own-lock"
+
+# Detached worktrees: their .git file's time is when they were made.
+for name in detached-on-main detached-ahead detached-new rebasing; do
+	git -C "$repo" worktree add -q --detach "$tmp/wt/$name" main
+done
+git -C "$tmp/wt/detached-ahead" commit -q --allow-empty -m "not on main"
+mkdir "$(git -C "$tmp/wt/rebasing" rev-parse --absolute-git-dir)/rebase-merge"
+touch -t 202601010000 "$tmp/wt/detached-on-main/.git" "$tmp/wt/detached-ahead/.git" "$tmp/wt/rebasing/.git"
+
+# A worktree whose folder is missing for now (an unplugged disk): its record must survive.
+pr away "$(new_worktree away)" MERGED
+mv "$tmp/wt/away" "$tmp/away"
+
+removed="merged closed with?space rebuildable claude-cache nam stale-lock detached-on-main"
+kept="open reopened no-pr moved-on untracked changed env-file local-keys build-env outer outer/build/inner"
+kept="$kept in-use named live-lock own-lock detached-ahead detached-new rebasing"
+
+fail() {
+	printf 'git-worktree-sweep: %s\n--- output\n%s\n' "$1" "$output" >&2
+	exit 1
+}
+check() {
+	for name in $removed; do
+		# shellcheck disable=SC2086 # the glob matches the name with a space
+		set -- "$tmp"/wt/$name
+		[ ! -e "$1" ] || fail "kept $name, which it should remove"
+	done
+	for name in $kept; do
+		[ -d "$tmp/wt/$name" ] || fail "removed $name, which it should keep"
+	done
+}
+
+# Where it can't see other processes (a sandbox), it stops before removing anything.
+mkdir "$tmp/no-ps"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/no-ps/ps"
+chmod +x "$tmp/no-ps/ps"
+if output=$(PATH="$tmp/no-ps:$PATH" sh "$sweep" "$repo" 2>&1); then fail "ran without seeing processes"; fi
+[ -d "$tmp/wt/merged" ] || fail "removed a worktree without seeing processes"
+
+# Nor where lsof sees almost no processes.
+mkdir "$tmp/blind-lsof"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/blind-lsof/lsof"
+chmod +x "$tmp/blind-lsof/lsof"
+if output=$(PATH="$tmp/blind-lsof:$PATH" sh "$sweep" "$repo" 2>&1); then fail "ran with an lsof that sees nothing"; fi
+[ -d "$tmp/wt/merged" ] || fail "removed a worktree with an lsof that sees nothing"
+
+# gh failing: nothing is removed.
+output=$(FAKE_GH_FAIL=1 sh "$sweep" "$repo")
+[ -d "$tmp/wt/merged" ] || fail "removed a worktree while gh was failing"
+case $output in *"can't list its pull requests"*) ;; *) fail "didn't say why it skipped the repository" ;; esac
+
+# A dry run removes nothing and names what it would remove.
+output=$(sh "$sweep" --dry-run "$tmp")
+[ -d "$tmp/wt/merged" ] || fail "removed a worktree in a dry run"
+case $output in *"would remove $tmp/wt/merged"*) ;; *) fail "the dry run didn't list the merged worktree" ;; esac
+
+# A path inside a worktree sweeps its repository; the main checkout is never touched.
+output=$(sh "$sweep" "$tmp/wt/open")
+check
+[ -d "$repo/.git" ] || fail "removed the main checkout"
+case $output in *"kept $tmp/wt/untracked: uncommitted changes"*) ;; *) fail "didn't give the reason it kept a worktree" ;; esac
+case $output in *"kept $tmp/wt/env-file: ignored files that may not rebuild (.env)"*) ;; *) fail "didn't name the ignored file it kept" ;; esac
+case $output in *"kept $tmp/wt/local-keys: ignored files that may not rebuild (.local/keys)"*) ;; *) fail "didn't name the file in an ignored folder" ;; esac
+git -C "$repo" show-ref -q --verify refs/heads/merged || fail "deleted a branch"
+mv "$tmp/away" "$tmp/wt/away"
+git -C "$repo" worktree list --porcelain | grep -q "^worktree $tmp/wt/away$" || fail "pruned a worktree whose folder was missing"
+
+# With --throttle, a second run within the period does nothing.
+pr later "$(new_worktree later)" MERGED
+sh "$sweep" --throttle 60 "$repo" >/dev/null
+[ -d "$tmp/wt/later" ] || fail "ran again within the throttle period"
+sh "$sweep" "$repo" >/dev/null
+[ ! -e "$tmp/wt/later" ] || fail "didn't run without the throttle"
+
+# A removal git can't finish is logged as a failure, not as a worktree it kept.
+pr stuck "$(new_worktree stuck)" MERGED
+mkdir -p "$tmp/wt/stuck/node_modules/pkg"
+echo dependency >"$tmp/wt/stuck/node_modules/pkg/x.js"
+chmod 555 "$tmp/wt/stuck/node_modules/pkg"
+HOME="$tmp/home" sh "$sweep" --log "$repo"
+chmod 755 "$tmp/wt/stuck/node_modules/pkg"
+log="$tmp/home/Library/Logs/git-worktree-sweep.log"
+output=$(cat "$log")
+case $output in *"failed $tmp/wt/stuck"*) ;; *) fail "didn't log the failed removal" ;; esac
+case $output in *kept*) fail "--log logged the worktrees it kept" ;; esac
+
+# --hook takes the session's working directory from its JSON, prints nothing, and sweeps that
+# repository in the background, into the log. From a folder outside a repository it does nothing.
+pr hooked "$(new_worktree hooked)" MERGED
+output=$(printf '{"session_id":"s","cwd":"%s","hook_event_name":"SessionStart"}' "$tmp" |
+	HOME="$tmp/home" XDG_CACHE_HOME="$tmp/hook-cache" sh "$sweep" --hook)
+[ -z "$output" ] || fail "--hook printed something, which a SessionStart hook adds to the session"
+tries=0
+while [ -d "$tmp/wt/hooked" ] && [ $tries -lt 50 ]; do
+	sleep 0.1
+	tries=$((tries + 1))
+done
+[ -d "$tmp/wt/hooked" ] || fail "--hook swept from a folder outside a repository"
+output=$(printf '{"session_id":"s","cwd":"%s","hook_event_name":"SessionStart"}' "$tmp/wt/open" |
+	HOME="$tmp/home" XDG_CACHE_HOME="$tmp/hook-cache" sh "$sweep" --hook)
+[ -z "$output" ] || fail "--hook printed something, which a SessionStart hook adds to the session"
+tries=0
+while [ -e "$tmp/wt/hooked" ] && [ $tries -lt 50 ]; do
+	sleep 0.1
+	tries=$((tries + 1))
+done
+[ ! -e "$tmp/wt/hooked" ] || fail "--hook didn't sweep the session's repository"
+sleep 0.2
+output=$(cat "$log")
+case $output in *"removed $tmp/wt/hooked"*) ;; *) fail "--hook didn't log the removal" ;; esac
+
+echo "git-worktree-sweep: ok"

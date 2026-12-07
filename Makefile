@@ -2,7 +2,7 @@
 SHELL := /usr/bin/env bash
 SCRIPTS := bootstrap.sh macos/*.sh claude/*.sh tests/*.sh home/dot_local/bin/executable_* home/dot_claude/modify_* home/dot_claude/executable_* home/dot_codex/modify_*
 
-.PHONY: help install system brew apply diff update defaults awake sleep lint check sandbox-report
+.PHONY: help install system brew apply diff update defaults awake sleep lint check sandbox-report sweep-worktrees
 
 help: ## list available commands
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -45,7 +45,12 @@ lint: ## lint scripts, workflows and the Claude policy (what CI runs)
 	actionlint
 	sh claude/policy-check.sh
 	sh claude/sandbox-report-test.sh
+	sh tests/git-worktree-sweep-test.sh
 	sh tests/statusline-test.sh
+	sh tests/codex-hooks-merge-test.sh
+
+sweep-worktrees: ## remove worktrees whose work is on GitHub, under ~/Code (DRY_RUN=1 to only list)
+	@sh home/dot_local/bin/executable_git-worktree-sweep $(if $(filter 1,$(DRY_RUN)),--dry-run)
 
 sandbox-report: ## count hosts and paths the Claude sandbox blocked (DAYS=30)
 	@sh claude/sandbox-report.sh
