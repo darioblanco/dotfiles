@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 SHELL := /usr/bin/env bash
-SCRIPTS := bootstrap.sh macos/*.sh claude/*.sh home/dot_local/bin/executable_* home/dot_claude/modify_* home/dot_codex/modify_*
+SCRIPTS := bootstrap.sh macos/*.sh claude/*.sh tests/*.sh home/dot_local/bin/executable_* home/dot_claude/modify_* home/dot_claude/executable_* home/dot_codex/modify_*
 
 .PHONY: help install system brew apply diff update defaults awake sleep lint check sandbox-report
 
@@ -45,6 +45,7 @@ lint: ## lint scripts, workflows and the Claude policy (what CI runs)
 	actionlint
 	sh claude/policy-check.sh
 	sh claude/sandbox-report-test.sh
+	sh tests/statusline-test.sh
 
 sandbox-report: ## count hosts and paths the Claude sandbox blocked (DAYS=30)
 	@sh claude/sandbox-report.sh
