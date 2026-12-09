@@ -1,0 +1,11 @@
+#!/bin/sh
+# chezmoi modify script: Codex and other tools (herdr, Rex) add their hooks to ~/.codex/hooks.json,
+# so only make sure the worktree sweep runs when a session starts, and keep everything else.
+# Codex asks to review a new or changed hook once, in /hooks, before it runs it.
+input="$(cat)"
+[ -n "$input" ] || input='{}'
+jq=$(command -v jq || echo /opt/homebrew/bin/jq)
+entry='{"hooks":[{"type":"command","command":"~/.local/bin/git-worktree-sweep --hook","timeout":5}]}'
+# shellcheck disable=SC2016 # jq expressions, not shell
+printf '%s' "$input" | "$jq" --argjson entry "$entry" '
+  .hooks.SessionStart = ((.hooks.SessionStart // []) | if index([$entry]) then . else . + [$entry] end)'

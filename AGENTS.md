@@ -70,6 +70,8 @@ This machine runs Claude Code with the sandbox from this repo, so:
 - `chezmoi diff/apply` and anything touching `~/.ssh` fail with "Operation not permitted";
   they need an unsandboxed run.
 - `open` and `osascript` are blocked; ask the owner to run GUI or browser steps.
+- `make lint` runs `tests/git-worktree-sweep-test.sh`, which needs to see other processes
+  (`ps`, `lsof`) and so fails in the sandbox; run it unsandboxed.
 - `pnpm` comes from Corepack (mise's `npm:corepack`), at each repo's `packageManager` version;
   never add a standalone pnpm. It runs inside the sandbox: pnpm 12 keeps its store locks in
   `/tmp/pnpm-*-locks-<uid>` (ignoring `TMPDIR`), so those two folders are writable, and so is

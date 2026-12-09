@@ -39,6 +39,12 @@ policy='{
 
   "statusLine": { "type": "command", "command": "~/.claude/statusline.sh" },
 
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "~/.local/bin/git-worktree-sweep --hook", "timeout": 5 }] }
+    ]
+  },
+
   "pluginConfigs": {
     "cc-plugin-agents-md@builtin": { "options": { "instructionFiles": "claude-md-and-agents-md" } }
   },

@@ -18,10 +18,18 @@ if [ -n "$limits" ]; then
 		mv "$HOME/.cache/claude-limits.json.tmp" "$HOME/.cache/claude-limits.json"
 fi
 
-printf '%s' "$input" | "$jq" -r '[
+# Free disk space, shown only below 100 GB and in red below 50 GB: worktrees, caches and the
+# Docker VM fill a disk quietly, and a full one stops every agent.
+free_gb=$(df -Pk "$HOME" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }')
+
+# shellcheck disable=SC2016 # jq expressions, not shell
+printf '%s' "$input" | "$jq" -r --arg free "${free_gb:-}" '[
   .model.display_name,
   (.workspace.current_dir // .cwd // "" | split("/") | last),
   "ctx \(.context_window.used_percentage // 0 | floor)%",
   (if .rate_limits.five_hour then "5h \(100 - .rate_limits.five_hour.used_percentage | floor)% left" else empty end),
-  (if .rate_limits.seven_day then "week \(100 - .rate_limits.seven_day.used_percentage | floor)% left" else empty end)
+  (if .rate_limits.seven_day then "week \(100 - .rate_limits.seven_day.used_percentage | floor)% left" else empty end),
+  (if $free == "" or ($free | tonumber) >= 100 then empty
+   elif ($free | tonumber) < 50 then "\u001b[31mdisk \($free) GB free\u001b[0m"
+   else "disk \($free) GB free" end)
 ] | map(select(. != null and . != "")) | join(" · ")'

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Loads the nightly worktree sweep into launchd whenever its job changes, or isn't loaded yet:
+# the state line below is part of this script, so chezmoi runs it again when the state changes.
+# Over SSH there is no GUI session to load it into, and the next local `chezmoi apply` does it.
+# Never fails the apply.
+# job: {{ include "Library/private_LaunchAgents/local.git-worktree-sweep.plist" | sha256sum }}
+# state: {{ output "sh" "-c" "d=gui/$(id -u); if ! launchctl print $d >/dev/null 2>&1; then echo no-gui; elif launchctl print $d/local.git-worktree-sweep >/dev/null 2>&1; then echo loaded; else echo not-loaded; fi" | trim }}
+domain="gui/$(id -u)"
+label=local.git-worktree-sweep
+launchctl print "$domain" >/dev/null 2>&1 || exit 0
+launchctl bootout "$domain/$label" 2>/dev/null
+# bootout returns before the job is gone, so a bootstrap right after it can fail once.
+for _ in 1 2 3; do
+	launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$label.plist" 2>/dev/null && exit 0
+	sleep 1
+done
+echo "git-worktree-sweep: couldn't load $label into launchd" >&2

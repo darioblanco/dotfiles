@@ -66,6 +66,19 @@ Then, in order (these need an Apple ID, sudo or a GUI):
 - **Rules and skills.** Shared by Claude Code, Codex and pi; see
   [Agent rules and skills](#agent-rules-and-skills).
 - **One agent per worktree.** `cw <name>` runs `claude --worktree <name>`.
+- **Finished worktrees go away by themselves.** Agents leave a worktree behind for every
+  branch, each with its own `node_modules` and build output, and Claude Code's own cleanup keeps
+  any whose branch was squash-merged or that it didn't make. `git-worktree-sweep` removes a
+  worktree once its work is on GitHub: its pull request merged or closed at exactly the commit it
+  holds (or, detached, a day old and on the default branch), no uncommitted or untracked files,
+  no ignored files except ones that rebuild (`node_modules`, build output, caches; an `.env` or a
+  local database keeps it), and nothing running or another worktree inside it. It keeps the
+  branch and never touches a main checkout or someone's lock, and it refuses to run inside a
+  sandbox, where it can't see other processes. It runs every night at 03:00 over `~/Code`, and
+  when a Claude Code or Codex session starts, for that repository at most hourly; Codex asks you
+  to trust the hook once in `/hooks`. Log: `~/Library/Logs/git-worktree-sweep.log`.
+  `make sweep-worktrees DRY_RUN=1` lists what it would remove and why it keeps the rest
+  (`GIT_WORKTREE_SWEEP_ROOTS=dir1:dir2` to sweep other folders by hand).
 - **herdr inside Ghostty.** Run `herdr` and start agents in its panes. Each pane shows whether
   its agent is working, blocked or idle (`herdr integration install claude`, also `codex` and
   `pi`). `ctrl+b q` detaches; the agents keep running.
@@ -85,7 +98,8 @@ Then, in order (these need an Apple ID, sudo or a GUI):
   tmux sessions you can attach to: `pulpo spawn <name> --workdir . -- claude`.
 - **Usage.** `ccusage` (or `pulpo usage --scan`) reports token use and cost per agent and repo.
 - **Claude limits.** Every Claude Code session's status line shows model, context use and how
-  much of the 5-hour and weekly plan limits is left. A SwiftBar menu-bar item (`✻ 94%`, plus
+  much of the 5-hour and weekly plan limits is left, plus free disk space once it drops below
+  100 GB (red below 50 GB). A SwiftBar menu-bar item (`✻ 94%`, plus
   `⏸2` when herdr agents are blocked on you) shows the same numbers outside Claude Code and
   lists agents that need you, each a click away from focus in herdr; open SwiftBar once and enable "Launch at login". The
   numbers update while a Claude Code session runs; nothing leaves the Mac.
@@ -255,6 +269,7 @@ make apply      # apply dotfiles
 make lint       # what CI runs: shell, workflows, Claude policy
 make check      # lint plus Ghostty config and skills validation
 make sandbox-report  # what the Claude sandbox blocked lately (DAYS=30), to allow in one go
+make sweep-worktrees # remove worktrees whose work is on GitHub (DRY_RUN=1 to only list)
 make help       # every target
 ```
 
