@@ -52,6 +52,9 @@ repository's own commands for formatting, linting, type checks and tests.
 ## Safety
 - Test against local resources (containers, emulators, fakes). Never use staging or production
   credentials, data or clusters unless I ask.
+- Run commands that use stored credentials (`gh`, `git fetch`, `git pull`, `git push`) on their
+  own: not after `cd … &&`, in a loop or pipeline, or in a background monitor. The sandbox
+  exempts them only when they stand alone; elsewhere they fail on auth, sometimes silently.
 - Other agents may be working in parallel. Leave changes you didn't make alone, mention them,
   and stage only your own files.
 - Before saying you're done, find and stop every process you or your subagents started (dev
