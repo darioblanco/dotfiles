@@ -22,7 +22,7 @@ if [[ -n "$xcode" ]]; then
 	fi
 	sudo xcodebuild -license accept
 	sudo xcodebuild -runFirstLaunch
-	if ! xcrun simctl list runtimes | grep -q '^iOS'; then
+	if ! xcrun simctl list runtimes | grep '^iOS' >/dev/null; then
 		xcodebuild -downloadPlatform iOS
 	fi
 else
@@ -37,7 +37,7 @@ fi
 
 if command -v container >/dev/null 2>&1; then
 	step "container DNS domain"
-	if ! container system dns ls -q | grep -qx test; then
+	if ! container system dns ls -q | grep -x test >/dev/null; then
 		sudo container system dns create test
 	fi
 	container system stop >/dev/null 2>&1 || true
