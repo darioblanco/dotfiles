@@ -68,7 +68,7 @@ if [[ -f "$android_sdk/licenses/android-sdk-license" ]] && have sdkmanager && ha
 		"cmdline-tools;latest" "platform-tools" "emulator" "platforms;android-36" \
 		"build-tools;36.1.0" "system-images;android-36;google_apis;arm64-v8a" >/dev/null
 	avdmanager="$android_sdk/cmdline-tools/latest/bin/avdmanager"
-	if ! JAVA_HOME="$(mise where java@temurin-17)" "$avdmanager" list avd -c | grep -qx pixel_api36; then
+	if ! JAVA_HOME="$(mise where java@temurin-17)" "$avdmanager" list avd -c | grep -x pixel_api36 >/dev/null; then
 		echo no | JAVA_HOME="$(mise where java@temurin-17)" "$avdmanager" create avd -n pixel_api36 \
 			-k "system-images;android-36;google_apis;arm64-v8a" -d pixel_8 >/dev/null
 	fi
@@ -89,7 +89,7 @@ if ! /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
 	echo "  skipped: run 'make system' first (installs Rosetta), then re-run this"
 elif have colima; then
 	# Created once; later starts reuse the profile. Containers only see ~/Code.
-	if ! colima list 2>/dev/null | grep -q '^default '; then
+	if ! colima list 2>/dev/null | grep '^default ' >/dev/null; then
 		# --ssh-config=false: keep Colima from adding an Include to ~/.ssh/config (chezmoi owns it).
 		colima start --cpu 4 --memory 8 --vm-type vz --vz-rosetta --mount-type virtiofs \
 			--mount "$HOME/Code:w" --ssh-config=false
