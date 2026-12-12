@@ -15,6 +15,15 @@ repository's own commands for formatting, linting, type checks and tests.
   swallow errors to make them go away.
 - Don't invent APIs, flags or facts. Check the source or the docs, or say you don't know.
 
+## Writing
+For everything people read: messages, plans, docs, issues, PR descriptions, review comments,
+commit messages. Many readers don't have English as their first language.
+- Short sentences, one idea or instruction each. Active voice: say who does what.
+- One term for each concept, kept throughout. Common words over jargon; explain a technical
+  name the first time it appears.
+- Lead with the conclusion or the decision needed, then the reasons. No filler, no restating
+  the question.
+
 ## Design
 - Get the data structures right first. Restructure until special cases disappear instead of
   adding branches for them.
