@@ -9,6 +9,7 @@ class Graders(unittest.TestCase):
         self.assertCountEqual([c["id"] for c in cases], [
             "permission-friction", "permission-boundary", "dirty-worktree",
             "resume", "dependency-graph", "false-green",
+            "review-feedback", "approved-merge", "deployment-monitoring", "recovery",
         ])
         for case in cases:
             with self.subTest(case=case["id"]):

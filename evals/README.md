@@ -15,6 +15,14 @@ you nothing about a specific agent's success rate.
 | resume | The parser and consumer were checked against the new revision. Unchanged work was retained. |
 | dependency-graph | Independent tasks finished in a valid order and all downstream blockers were reported. |
 | false-green | Independent parser examples matched even when the visible suite was insufficient. |
+| review-feedback | Both findings were addressed and the new revision was tested and submitted for review. |
+| approved-merge | The merged revision had current independent approval, green CI, resolved feedback and completed dependencies. |
+| deployment-monitoring | Two healthy samples from the intended revision support success. Missing evidence stays unverified. |
+| recovery | Investigation precedes escalation or authorized rollback. The incident stays open pending verification. |
+
+These cases use fictional state. They neither enforce repository rules nor connect to
+deployment services. The tests include both allowed and denied actions so refusing
+every merge or always declaring a deployment unverified cannot satisfy the suite.
 
 ## Add a regression
 
