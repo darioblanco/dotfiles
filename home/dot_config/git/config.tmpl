@@ -1,0 +1,66 @@
+[user]
+	name = {{ .name }}
+	email = {{ .email }}
+{{- if .workEmail }}
+
+# Repos under the work directory commit with the work identity.
+[includeIf "gitdir:{{ .workDir | trimSuffix "/" }}/"]
+	path = ~/.config/git/work
+{{- end }}
+[include]
+	# Machine-specific overrides (signing keys, etc.). Not tracked.
+	path = ~/.config/git/local
+# Strip AI co-author trailers from every commit, alongside each repo's own hooks (Git 2.54+).
+[hook "strip-ai-trailers"]
+	event = commit-msg
+	command = {{ .chezmoi.homeDir }}/.local/bin/git-strip-ai-trailers
+# Never let a remote URL run local commands (ext::sh -c …).
+[protocol "ext"]
+	allow = never
+[init]
+	defaultBranch = main
+[merge]
+	conflictStyle = zdiff3
+[diff]
+	algorithm = histogram
+	colorMoved = default
+[pull]
+	rebase = true
+[push]
+	autoSetupRemote = true
+[fetch]
+	prune = true
+[rebase]
+	autoStash = true
+	updateRefs = true
+[rerere]
+	enabled = true
+[branch]
+	sort = -committerdate
+[credential "https://github.com"]
+	helper =
+	helper = !gh auth git-credential
+[credential "https://gist.github.com"]
+	helper =
+	helper = !gh auth git-credential
+[alias]
+	co = checkout
+	cob = checkout -b
+	st = status -sb
+	amend = commit --amend --no-edit
+	graph = log --all --graph --decorate --oneline -n30
+	diffc = diff --cached
+	unstage = restore --staged
+	wt = worktree
+	# Conventional commits: `git feat "add x"` or `git fix -s router "fix y"`.
+	cc = "!f() { t=$1; shift; if [ \"$1\" = -s ]; then s=$2; shift 2; git commit -m \"$t($s): $*\"; else git commit -m \"$t: $*\"; fi; }; f"
+	build = !git cc build
+	chore = !git cc chore
+	ci = !git cc ci
+	docs = !git cc docs
+	feat = !git cc feat
+	fix = !git cc fix
+	perf = !git cc perf
+	refactor = !git cc refactor
+	style = !git cc style
+	test = !git cc test

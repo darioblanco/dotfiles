@@ -1,0 +1,88 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    # Lint, then exercise the parts of the bootstrap that can run on a clean macOS runner.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install tools
+        run: brew install chezmoi jq actionlint ripgrep
+      - name: install pinned lint tools
+        # Pinned to the versions on the owner's Mac, so a new release can't fail every pull request
+        # (shfmt 3.15 reformats scripts 3.14 accepts). Bump both together, here and locally.
+        env:
+          SHFMT_VERSION: 3.14.1
+          SHFMT_SHA256: b7c872db63553ccffc7253aba3ed7d4885a27d83f1ba567b1138c6315a5847e5
+          SHELLCHECK_VERSION: 0.11.0
+          SHELLCHECK_SHA256: 56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79
+        run: |
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSLo "$bin/shfmt" "https://github.com/mvdan/sh/releases/download/v$SHFMT_VERSION/shfmt_v${SHFMT_VERSION}_darwin_arm64"
+          echo "$SHFMT_SHA256  $bin/shfmt" | shasum -a 256 -c -
+          chmod +x "$bin/shfmt"
+          curl -fsSLo "$RUNNER_TEMP/shellcheck.tar.xz" "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.darwin.aarch64.tar.xz"
+          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/shellcheck.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/shellcheck-v$SHELLCHECK_VERSION/shellcheck" "$bin/"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: lint
+        run: make lint
+      - name: Brewfile parses
+        run: brew bundle list --file=Brewfile --all >/dev/null
+      - name: dotfiles render
+        # Since chezmoi 2.74.1, `init --apply` reloads the template data from the config file,
+        # which `--dry-run` never writes. Write the config on the throwaway runner, then render.
+        run: |
+          chezmoi init --source "$PWD" \
+            --promptString "Full name for git commits=CI" \
+            --promptString "Personal git email=ci" \
+            --promptString "Work git email (leave empty to skip)=work" \
+            --promptString "Directory holding work repos=/tmp/work"
+          chezmoi apply --dry-run --source "$PWD"
+      - name: Claude settings merge keeps existing keys
+        run: |
+          echo '{"enabledPlugins":{"a@b":true},"hooks":{"SessionStart":[]}}' |
+            sh home/dot_claude/modify_private_settings.json |
+            jq -e '.enabledPlugins["a@b"] and .sandbox.enabled and (.hooks | has("SessionStart"))
+                   and .attribution.commit == ""'
+      - name: Claude settings merge is idempotent
+        run: |
+          once=$(echo '{}' | sh home/dot_claude/modify_private_settings.json)
+          twice=$(echo "$once" | sh home/dot_claude/modify_private_settings.json)
+          [ "$once" = "$twice" ]
+
+  privacy:
+    # This repo is public: fail if anything that looks like an email or a secret sneaks in.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: keep machine and organization settings local
+        run: |
+          if git grep -IlE '/Users/[^/[:space:]]+|github[.]com/[^/[:space:]]+/[^/[:space:]]+/pull/[0-9]+|[A-Z]{2,10}-[0-9]{3,}' -- . ':!claude/testdata/**' ':!claude/sandbox-report-test.sh' ':!.github/workflows/check.yaml'; then
+            echo "::error::Check for local paths, pull requests or ticket IDs."
+            exit 1
+          fi
+      - name: no email addresses
+        run: |
+          if git grep -IlE '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' -- . ':!LICENSE'; then
+            echo "::error::Email-like strings found. Keep personal data in chezmoi prompts or untracked local files."
+            exit 1
+          fi
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

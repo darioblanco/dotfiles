@@ -1,0 +1,36 @@
+# ── History ───────────────────────────────────────────────────────────────────
+HISTFILE=~/.zsh_history
+HISTSIZE=100000
+SAVEHIST=100000
+setopt extended_history hist_ignore_all_dups hist_ignore_space share_history
+setopt auto_cd interactive_comments no_beep extended_glob
+
+autoload -Uz compinit
+compinit
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
+
+# Activate optional tools only when installed.
+if (( $+commands[mise] )); then eval "$(mise activate zsh)"; fi
+if [[ -o zle && $TERM != dumb ]]; then
+  if (( $+commands[starship] )); then eval "$(starship init zsh)"; fi
+  if (( $+commands[zoxide] )); then eval "$(zoxide init zsh)"; fi
+  if (( $+commands[atuin] )); then eval "$(atuin init zsh --disable-up-arrow)"; fi
+  if (( $+commands[fzf] )); then source <(fzf --zsh); fi
+fi
+
+# `cw <name>` starts Claude Code in its own git worktree.
+cw() { claude --worktree "$@"; }
+
+# ── Key bindings ──────────────────────────────────────────────────────────────
+bindkey -e
+bindkey '^U' backward-kill-line
+bindkey '^X^_' redo
+
+# Agents run on subscriptions; an exported API key would switch them to pay-per-token billing.
+for _key in ANTHROPIC_API_KEY OPENAI_API_KEY; do
+  [[ -n "${(P)_key}" ]] && print -P "%F{yellow}warning:%f $_key is set; Claude Code/Codex may bill the API instead of your subscription"
+done
+unset _key
+
+# Machine-specific settings and secrets. Not tracked.
+if [[ -f ~/.zshrc.local ]]; then source ~/.zshrc.local; fi

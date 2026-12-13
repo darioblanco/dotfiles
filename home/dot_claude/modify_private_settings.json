@@ -1,0 +1,164 @@
+#!/bin/sh
+# chezmoi modify script: merges this policy into ~/.claude/settings.json and keeps everything else
+# that Claude Code, plugins and Rex write there. Arrays are unioned in order, so local
+# additions survive and re-applying is a no-op.
+#
+# Goal: agents can run in auto mode without being able to read credentials or send data to
+# arbitrary hosts. See the "Security" section of the README for the reasoning.
+input="$(cat)"
+[ -n "$input" ] || input='{}'
+uid=$(id -u)
+
+# Credential and private-data paths, listed once. Each becomes a sandbox read block and a deny
+# rule for Claude's file tools. A trailing slash marks a directory.
+secrets='[
+  "~/.ssh/", "~/.gnupg/", "~/.config/gcloud/", "~/.kube/", "~/.docker/",
+  "~/.aws/", "~/.azure/", "~/.terraform.d/", "~/.terraformrc", "~/.npmrc", "~/.pypirc",
+  "~/.netrc", "~/.git-credentials", "~/.cargo/credentials.toml", "~/.gradle/gradle.properties",
+  "~/.m2/settings.xml", "~/.config/sops/", "~/.android/adbkey",
+  "~/.gemini/", "~/.config/gh/", "~/.codex/worker/",
+  "~/.codex/auth.json", "~/.pi/agent/auth.json", "~/.claude.json",
+  "~/.codex/sessions/", "~/.config/chezmoi/", "~/.dbgate/",
+  "~/.zshenv.local", "~/.zshrc.local", "~/.zsh_history", "~/.local/share/atuin/",
+  "~/Library/Keychains/", "~/Library/Cookies/", "~/Library/Application Support/Bitwarden/",
+  "~/.config/op/", "~/Library/Group Containers/*.com.1password/",
+  "~/Library/Application Support/Google/Chrome/", "~/Library/Application Support/Firefox/",
+  "~/Library/Application Support/Slack/", "~/Library/Application Support/Signal/",
+  "~/Library/Application Support/discord/"
+]'
+
+# Which hosts go in sandbox.network.allowedDomains:
+# - yes: package registries and read-only public APIs that the tools here use;
+# - never: hosts where anyone can upload or post (cloud storage buckets, paste and file sharing
+#   sites, telemetry or analytics endpoints), since a sandboxed command could send data there;
+# - not here: work or private hosts (a project's .claude/settings.json or this machine's
+#   ~/.claude/settings.json) and hosts needed now and then (auto mode approves those per command).
+policy='{
+  "attribution": { "commit": "", "pr": "", "sessionUrl": false },
+
+  "forceLoginMethod": "claudeai",
+
+  "statusLine": { "type": "command", "command": "~/.claude/statusline.sh" },
+
+  "pluginConfigs": {
+    "cc-plugin-agents-md@builtin": { "options": { "instructionFiles": "claude-md-and-agents-md" } }
+  },
+
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "enableWeakerNetworkIsolation": true,
+
+    "excludedCommands": [
+      "gh *", "gcloud *", "terraform *",
+      "git fetch *", "git pull *", "git push *", "git ls-remote *",
+      "kubectl *", "kubecolor *", "helm *", "stern *",
+      "container *", "container-compose *", "docker *", "docker-compose *", "colima *"
+    ],
+
+    "filesystem": {
+      "allowWrite": [
+        "~/Library/pnpm", "~/Library/Caches/pnpm", "~/.npm", "~/.cache/uv", "~/.pub-cache",
+        "~/go/pkg/mod", "~/.cargo/registry", "~/.cargo/git", "~/.gradle/caches",
+        "~/Library/Caches/CocoaPods", "~/.cache/node/corepack",
+        "~/fvm", "~/.local/state/mise"
+      ]
+    },
+
+    "credentials": {
+      "envVars": [
+        { "name": "GITHUB_TOKEN", "mode": "deny" },
+        { "name": "GH_TOKEN", "mode": "deny" },
+        { "name": "NPM_TOKEN", "mode": "deny" }, { "name": "ANTHROPIC_API_KEY", "mode": "deny" },
+        { "name": "OPENAI_API_KEY", "mode": "deny" }, { "name": "GEMINI_API_KEY", "mode": "deny" },
+        { "name": "CLOUDSDK_AUTH_ACCESS_TOKEN", "mode": "deny" },
+        { "name": "GOOGLE_APPLICATION_CREDENTIALS", "mode": "deny" }
+      ]
+    },
+
+    "network": {
+      "allowLocalBinding": true,
+      "allowMachLookup": ["com.apple.coresimulator.*"],
+      "allowedDomains": [
+        "github.com", "*.github.com", "*.githubusercontent.com",
+        "registry.npmjs.org", "*.npmjs.org", "registry.yarnpkg.com",
+        "pypi.org", "files.pythonhosted.org",
+        "pub.dev",
+        "proxy.golang.org", "sum.golang.org",
+        "crates.io", "index.crates.io", "static.crates.io",
+        "repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "services.gradle.org",
+        "dl.google.com", "maven.google.com",
+        "cdn.cocoapods.org",
+        "registry.terraform.io", "releases.hashicorp.com",
+        "mise.jdx.dev", "mise-versions.jdx.dev", "mise-java.jdx.dev",
+        "formulae.brew.sh"
+      ]
+    }
+  },
+
+  "permissions": {
+    "defaultMode": "auto",
+    "deny": [
+      "Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.*.local)",
+      "Read(//**/.env.production)", "Read(//**/*service-account*.json)",
+      "Read(//**/*credentials*.json)", "Read(//**/key.properties)", "Read(//**/*.jks)",
+      "Read(//**/*.keystore)", "Read(//**/*.p8)",
+      "Edit(~/.local/bin/**)", "Edit(~/.zshrc*)", "Edit(~/.zshenv)", "Edit(~/.zprofile)",
+      "Edit(~/.config/git/**)",
+      "Bash(gh gist *)", "Bash(gh ssh-key *)", "Bash(gh gpg-key *)", "Bash(gh auth token*)",
+      "Bash(gh alias set *)", "Bash(gh extension install *)",
+      "Bash(tailscale *)", "Bash(*Tailscale.app*)"
+    ],
+    "ask": [
+      "Bash(terraform apply*)", "Bash(terraform destroy*)", "Bash(terraform import*)",
+      "Bash(kubectl apply*)", "Bash(kubectl delete*)", "Bash(kubectl patch*)", "Bash(kubectl edit*)",
+      "Bash(kubectl scale*)", "Bash(kubectl rollout*)", "Bash(helm install*)", "Bash(helm upgrade*)",
+      "Bash(helm uninstall*)", "Bash(gcloud * delete*)", "Bash(gcloud * create*)",
+      "Bash(kubectl exec*)", "Bash(kubectl cp*)", "Bash(kubectl create*)", "Bash(kubectl run*)",
+      "Bash(kubectl replace*)", "Bash(kubectl drain*)", "Bash(kubectl set*)",
+      "Bash(kubectl port-forward*)", "Bash(kubectl *--kubeconfig*)",
+      "Bash(kubecolor apply*)", "Bash(kubecolor delete*)", "Bash(kubecolor patch*)",
+      "Bash(kubecolor edit*)", "Bash(kubecolor scale*)", "Bash(kubecolor rollout*)",
+      "Bash(kubecolor exec*)", "Bash(kubecolor *--kubeconfig*)",
+      "Bash(helm rollback*)", "Bash(helm plugin *)",
+      "Bash(gcloud secrets *)", "Bash(gcloud auth print-*)", "Bash(gcloud storage cp*)",
+      "Bash(gcloud compute ssh*)",
+      "Bash(gh api *-f*)", "Bash(gh api *-F*)", "Bash(gh api *--raw-field*)",
+      "Bash(gh api *-X*)", "Bash(gh api *-X *)", "Bash(gh api *--method *)", "Bash(gh api *--input*)",
+      "Bash(gh secret *)", "Bash(gh repo create*)", "Bash(gh release upload*)",
+      "Bash(container run *-v *)", "Bash(container run *--volume*)", "Bash(container run *--mount*)",
+      "Bash(docker run *-v *)", "Bash(docker run *--volume*)", "Bash(docker run *--mount*)",
+      "Bash(docker create *-v *)", "Bash(docker create *--volume*)", "Bash(docker create *--mount*)",
+      "Bash(docker cp *)", "Bash(docker push *)", "Bash(docker login*)", "Bash(colima start *--mount*)",
+      "Bash(pnpm publish*)", "Bash(npm publish*)",
+      "Bash(op *)",
+      "Bash(git * --upload-pack*)", "Bash(git * --receive-pack*)", "Bash(git *protocol.*allow*)",
+      "Bash(git push --delete*)",
+      "Bash(git push *--force*)", "Bash(git push * -f*)", "Bash(git push *+*)"
+    ]
+  }
+}'
+
+jq=$(command -v jq || echo /opt/homebrew/bin/jq)
+# shellcheck disable=SC2016 # jq string interpolation, not shell
+printf '%s' "$input" | "$jq" -es --argjson policy "$policy" --argjson secrets "$secrets" --arg uid "$uid" '
+  def merge($b):
+    if (type == "object") and ($b | type == "object") then
+      reduce ($b | keys_unsorted[]) as $k (.; .[$k] = (.[$k] | merge($b[$k])))
+    elif (type == "array") and ($b | type == "array") then
+      reduce $b[] as $x (.; if index([$x]) then . else . + [$x] end)
+    else $b end;
+  (if length == 0 then {} elif length == 1 and (.[0] | type == "object") then .[0]
+   else error("Expected one Claude settings object") end) |
+  ($policy
+    | .sandbox.filesystem.denyRead = [$secrets[] | rtrimstr("/")]
+    # pnpm 12 takes its store locks in /tmp/pnpm-*-locks-<uid>, whatever TMPDIR or store-dir say.
+    | .sandbox.filesystem.allowWrite += ["/private/tmp/pnpm-store-operation-locks-\($uid)",
+        "/private/tmp/pnpm-dir-locks-\($uid)"]
+    | .permissions.deny = [$secrets[] | if endswith("/") then "Read(\(.)**)" else "Read(\(.))" end]
+        + .permissions.deny) as $full
+  | if .hooks.SessionStart then
+      .hooks.SessionStart -= [{"hooks":[{"type":"command","command":"~/.local/bin/git-worktree-sweep --hook","timeout":5}]}]
+    else . end
+  | merge($full)
+  | .sandbox.credentials.envVars |= (reduce (. + $full.sandbox.credentials.envVars)[] as $e ({}; .[$e.name] = $e) | [.[]])'

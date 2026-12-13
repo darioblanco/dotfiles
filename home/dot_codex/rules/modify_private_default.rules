@@ -1,0 +1,6 @@
+#!/bin/sh
+# Keep a comment so the next grant does not recreate a file chezmoi removed.
+set -eu
+awk '
+BEGIN { marker = "# Codex grants expire on chezmoi apply."; print marker }
+$0 != marker && !/^prefix_rule\(pattern=\[.*\], decision="allow"\)$/'

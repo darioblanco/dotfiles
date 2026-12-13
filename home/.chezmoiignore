@@ -1,0 +1,3 @@
+{{ if not (get . "workEmail") }}
+.config/git/work
+{{ end }}

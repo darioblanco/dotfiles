@@ -1,0 +1,4 @@
+# Keep direct sandbox bypasses out of nested agent commands.
+prefix_rule(pattern=["codex", "--dangerously-bypass-approvals-and-sandbox"], decision="forbidden")
+prefix_rule(pattern=["codex", "exec", "--dangerously-bypass-approvals-and-sandbox"], decision="forbidden")
+prefix_rule(pattern=["claude", "--dangerously-skip-permissions"], decision="forbidden")

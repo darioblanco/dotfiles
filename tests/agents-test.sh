@@ -1,0 +1,90 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp" XDG_CONFIG_HOME="$tmp/.config" XDG_DATA_HOME="$tmp/.local/share"
+unset AGENT CODEX_HOME CLAUDE_CONFIG_DIR
+mkdir -p "$tmp/bin" "$tmp/.codex/rules"
+export PATH="$tmp/bin:$PATH"
+echo '# deliberate local policy' >"$HOME/.codex/rules/local.rules"
+cat >"$tmp/bin/rex" <<'STUB'
+#!/bin/sh
+case "$*" in
+"skill setup --agent codex --agent claude") echo setup >>"$HOME/ran" ;;
+"skill status --json") echo '{"harnesses":[{"id":"codex","items":[{"kind":"hook","state":"current"},{"kind":"skill","state":"current"}]},{"id":"claude","items":[{"kind":"hook","state":"current"},{"kind":"skill","state":"current"}]}]}' ;;
+*) exit 2 ;;
+esac
+STUB
+chmod +x "$tmp/bin/rex"
+for tool in codex claude agy; do
+	printf '#!/bin/sh\necho do-not-log\nexit 0\n' >"$tmp/bin/$tool"
+	chmod +x "$tmp/bin/$tool"
+done
+cat >"$tmp/bin/codex" <<'STUB'
+#!/bin/sh
+case "$*" in
+"features list" | "login status") echo do-not-log ;;
+*) exit 1 ;;
+esac
+STUB
+test -f agents/install.sh || {
+	echo "missing agent-only installer"
+	exit 1
+}
+sh agents/install.sh
+sh agents/install.sh
+test "$(wc -l <"$tmp/ran")" -eq 2
+test ! -e "$HOME/.zshrc" && test ! -e "$HOME/.config/git/config" || exit 1
+grep -qx '# deliberate local policy' "$HOME/.codex/rules/local.rules"
+sh agents/doctor.sh >"$tmp/result"
+if grep -q do-not-log "$tmp/result"; then exit 1; fi
+if CODEX_HOME="$HOME/other" sh agents/doctor.sh >/dev/null 2>&1; then
+	echo "doctor accepted an unmanaged profile"
+	exit 1
+fi
+if CLAUDE_CONFIG_DIR="$HOME/other" sh agents/install.sh >/dev/null 2>&1; then exit 1; fi
+unlink "$HOME/.gemini/config/skills/run-goal"
+if sh agents/doctor.sh >"$tmp/result"; then exit 1; fi
+grep -q run-goal "$tmp/result"
+ln -s "$HOME/.agents/skills/run-goal" "$HOME/.gemini/config/skills/run-goal"
+sh agents/install.sh
+echo 'exit 1' >"$tmp/bin/agy"
+if sh agents/doctor.sh >"$tmp/result"; then exit 1; fi
+grep -q 'agy login' "$tmp/result"
+AGENT=codex sh agents/doctor.sh >"$tmp/result"
+if grep -q agy "$tmp/result"; then exit 1; fi
+if AGENT=unknown sh agents/doctor.sh >/dev/null 2>&1; then exit 1; fi
+for settings in "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json"; do
+	test "$(stat -f %Lp "$settings")" = 600
+done
+echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"~/.local/bin/git-worktree-sweep --hook","timeout":5}]},{"hooks":[{"type":"command","command":"other"}]}]}}' |
+	sh home/dot_claude/modify_private_settings.json |
+	jq -e '[.hooks.SessionStart[].hooks[].command]==["other"]' >/dev/null
+printf ' \t\n' | sh home/dot_claude/modify_private_settings.json | jq -es 'length == 1 and .[0].sandbox.enabled' >/dev/null
+if echo '{} {}' | sh home/dot_claude/modify_private_settings.json >/dev/null 2>&1; then exit 1; fi
+mv "$tmp/.claude" "$tmp/shared"
+ln -s "$tmp/shared" "$tmp/.claude"
+if sh agents/install.sh >/dev/null 2>&1; then exit 1; fi
+test -L "$tmp/.claude"
+mkdir -p "$tmp/copy/claude" "$tmp/copy/home/dot_claude"
+cp claude/policy-check.sh claude/policy-baseline.json "$tmp/copy/claude/"
+sed '/"name": "GH_TOKEN"/s/"deny"/"allow"/' home/dot_claude/modify_private_settings.json >"$tmp/copy/home/dot_claude/modify_private_settings.json"
+if sh "$tmp/copy/claude/policy-check.sh" 2>/dev/null; then
+	echo "policy check accepted a credential allow"
+	exit 1
+fi
+printf '%s' '{"sandbox":{"credentials":{"envVars":[{"name":"GH_TOKEN","mode":"deny"},{"name":"GH_TOKEN","mode":"allow"}]}}}' |
+	sh home/dot_claude/modify_private_settings.json |
+	jq -e '[.sandbox.credentials.envVars[]|select(.name=="GH_TOKEN").mode]==["deny"]' >/dev/null
+echo "agents: ok"
+unlink "$HOME/.claude"
+mv "$tmp/shared" "$tmp/.claude"
+echo 'personal instructions' >"$HOME/.agents/AGENTS.md"
+if sh agents/install.sh >/dev/null 2>&1; then exit 1; fi
+grep -qx 'personal instructions' "$HOME/.agents/AGENTS.md"
+cp home/dot_agents/AGENTS.md "$HOME/.agents/AGENTS.md"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/agy"
+echo 'prefix_rule(pattern=["sample"], decision="allow")' >>"$HOME/.codex/rules/default.rules"
+if sh agents/doctor.sh >"$tmp/result"; then exit 1; fi
+grep -q default.rules "$tmp/result"

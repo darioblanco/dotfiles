@@ -1,0 +1,20 @@
+#!/bin/sh
+# Auto can read outside the workspace. Deny credential paths even for direct file tools.
+set -eu
+jq -es --arg home "$HOME" '
+  (if length == 0 then {} elif length == 1 and (.[0] | type == "object") then .[0]
+   else error("Expected one settings object") end)
+  | .enableTerminalSandbox = true
+  | if .toolPermission != "strict" then
+      .agentMode = "auto" | .toolPermission = "proceed-in-sandbox"
+    else . end
+  | .permissions.deny = (((.permissions.deny // []) +
+      ([".zshenv.local", ".zshrc.local", ".zsh_history", ".ssh", ".aws", ".config/gh", ".config/gcloud", ".git-credentials", ".npmrc",
+        ".kube", ".docker/config.json", ".codex", ".claude", ".claude.json", ".pi/agent/auth.json",
+        ".dbgate", ".gnupg", ".netrc", ".azure", ".terraform.d", ".config/chezmoi", ".config/op",
+        ".cargo/credentials.toml", ".pypirc", ".m2/settings.xml", ".gradle/gradle.properties",
+        "Library/Keychains", "Library/Application Support/Google/Chrome", ".local/share/atuin",
+        ".gemini/antigravity-cli", ".gemini/antigravity", ".gemini/oauth_creds.json",
+        ".gemini/config/mcp_config.json", ".gemini/workers"]
+       | map("read_file(" + $home + "/" + . + ")"))) | unique)
+'

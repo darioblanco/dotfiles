@@ -1,0 +1,11 @@
+#!/bin/sh
+# Retire only our former cleanup hook. Rex owns its own session hook.
+input="$(cat)"
+[ -n "$input" ] || input='{}'
+jq=$(command -v jq || echo /opt/homebrew/bin/jq)
+entry='{"hooks":[{"type":"command","command":"~/.local/bin/git-worktree-sweep --hook","timeout":5}]}'
+# shellcheck disable=SC2016 # jq expressions, not shell
+printf '%s' "$input" | "$jq" -es --argjson entry "$entry" '
+  (if length == 0 then {} elif length == 1 and (.[0] | type == "object") then .[0]
+   else error("Expected one hooks object") end) |
+  if .hooks.SessionStart then .hooks.SessionStart -= [$entry] else . end'

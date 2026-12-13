@@ -1,0 +1,72 @@
+#!/bin/sh
+# Manage interactive defaults and remove saved per-tool grants. Preserve local integrations.
+set -eu
+awk '
+# A line of a multiline instruction can look like a setting or table. Scan strings
+# before matching policy keys. Ignore delimiters in comments and escaped quotes.
+function continuation(line,    inside, i, c, quote, count) {
+    inside = multi != ""
+    for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (c == "\\" && (multi == "\"" || quote == "\"")) {
+            i++
+        } else if (quote != "") {
+            if (c == quote) quote = ""
+        } else if (multi == "" && c == "#") {
+            break
+        } else if (c == "\"" || c == "\047") {
+            if (multi != "" && multi != c) continue
+            count = 1
+            while (substr(line, i + count, 1) == c) count++
+            i += count - 1
+            if (multi != "") {
+                if (count >= 3) multi = ""
+            } else if (count >= 3 && count < 6) {
+                multi = c
+            } else if (count == 1) {
+                quote = c
+            }
+        }
+    }
+    return inside
+}
+continuation($0) { print; next }
+BEGIN {
+    print "forced_login_method = \"chatgpt\""
+    print "sandbox_mode = \"workspace-write\""
+    print "approval_policy = \"on-request\""
+    print "approvals_reviewer = \"auto_review\""
+}
+/^[[:space:]]*\[[[:space:]]*["\047]?approval_policy["\047]?[[:space:]]*(\.|\])/ ||
+(!table && /^[[:space:]]*["\047]?approval_policy["\047]?[[:space:]]*\./) {
+    print "Resolve the approval_policy table before applying scalar defaults" > "/dev/stderr"
+    exit 1
+}
+/^[[:space:]]*\[[^]]/ {
+    table = 1
+    section = $0
+    sub(/^[[:space:]]*\[/, "", section)
+    sub(/\][[:space:]]*(#.*)?$/, "", section)
+    section = section "."
+}
+# Match ordinary and dotted TOML keys, including quoted server and tool names.
+# Preserve explicit prompts and unrelated tables.
+index($0, "approval_mode") && index($0, "approve") {
+    key = section $0
+    gsub(/[[:space:]]/, "", key)
+    gsub(/["\047]/, "", key)
+    if (key ~ /^(apps|mcp_servers)\..+\.tools\..+\.approval_mode=approve(#.*)?$/) next
+}
+!table && /^[[:space:]]*["\047]?default_permissions["\047]?[[:space:]]*=/ {
+    print "Resolve default_permissions before applying sandbox_mode" > "/dev/stderr"
+    exit 1
+}
+!table && /^[[:space:]]*["\047]?(forced_login_method|sandbox_mode|approval_policy|approvals_reviewer)["\047]?[[:space:]]*=/ {
+    if (multi != "") {
+        print "Use a single-line value for managed Codex settings" > "/dev/stderr"
+        exit 1
+    }
+    next
+}
+{ print }
+'
