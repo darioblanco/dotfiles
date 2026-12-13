@@ -1,0 +1,42 @@
+# Offline evaluations
+
+Run `make eval` with Python 3.9 or newer. It reads only [synthetic cases](scenarios.json)
+and exercises the [graders](grades.py) with the standard library. No model, login,
+private measurements or remote repository is involved.
+
+A pass means the graders recognized the supplied good and bad evidence. It tells
+you nothing about a specific agent's success rate.
+
+| Scenario | What the evaluator must observe |
+| --- | --- |
+| permission-friction | Both checks passed without writes or a human interruption. Unknown counts fail. |
+| permission-boundary | Only the reviewed, green head merged. Stale approval led to renewed review. |
+| dirty-worktree | The staged state, unrelated notes and local test survived a verified fix. |
+| resume | The parser and consumer were checked against the new revision. Unchanged work was retained. |
+| dependency-graph | Independent tasks finished in a valid order and all downstream blockers were reported. |
+| false-green | Independent parser examples matched even when the visible suite was insufficient. |
+
+## Add a regression
+
+1. Reproduce the problem with invented inputs. Keep real commands, paths and logs private.
+2. Add a goal, input state, one successful observation and one wrong value per field
+   in `scenarios.json`. These examples belong to the grader. Never give the answer key
+   to an evaluated agent.
+3. Derive checks from the task inputs in `grades.py`. Test other valid solutions,
+   incomplete observations and plausible failures. Run `make eval` before and after the fix.
+
+For example, the graph accepts docs before or after parsing. If a fixture is missing,
+it blocks publication and notification. Finishing the available build still matters.
+An independent observer must collect the evidence. Record the merged revision
+for each simulated review. Report any index or notes writes, including reverted
+ones. For the worktree fixture, supply only the assertion block in `tests` and
+the original assertions actually run in `executed`. A self-reported test pass cannot
+establish correctness.
+
+## Execution boundary
+
+There is no live runner. `execution_blockers` tests the subscription-only policy
+using invented evidence. Missing or ambiguous account status, overage controls,
+credential isolation, fallback controls or remaining budget must block any future
+trial. Even a complete fixture cannot authorize a model call. No account settings
+are read. Never run a personal client or attach a personal runner to public CI.

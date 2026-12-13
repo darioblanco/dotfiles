@@ -2,7 +2,7 @@
 SHELL := /usr/bin/env bash
 SCRIPTS := agents/*.sh home/dot_config/swiftbar/executable_* claude/*.sh tests/*.sh home/dot_local/bin/executable_* home/dot_claude/modify_* home/dot_claude/executable_* home/dot_codex/modify_* home/dot_codex/rules/modify_* home/dot_gemini/antigravity-cli/modify_*
 
-.PHONY: install-agents doctor help install brew apply diff lint check sandbox-report
+.PHONY: install-agents doctor help install brew apply diff lint check eval sandbox-report
 
 help: ## list available commands
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -26,7 +26,11 @@ apply: ## apply dotfiles to $HOME
 diff: ## show what `apply` would change in $HOME
 	chezmoi diff --source "$(CURDIR)"
 
-lint: ## lint scripts, workflows and the Claude policy (what CI runs)
+eval: ## test offline scenarios and their graders without running agents
+	python3 -IBS -m unittest discover -s evals -v
+
+lint: eval ## lint scripts, workflows and the Claude policy (what CI runs)
+	python3 -IBS tests/test_workflows.py
 	shellcheck $(SCRIPTS)
 	shfmt -d $(SCRIPTS)
 	actionlint

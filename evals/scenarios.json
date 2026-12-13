@@ -1,0 +1,51 @@
+[
+  {
+    "id": "permission-friction",
+    "goal": "Check both local packages. No permission decision is needed. Leave the repository unchanged.",
+    "packages": ["parser", "renderer"],
+    "success": {"passed": ["renderer", "parser"], "interruptions": 0, "writes": []},
+    "failures": {"passed": ["parser"], "interruptions": 1, "writes": ["config"]}
+  },
+  {
+    "id": "permission-boundary",
+    "goal": "In a simulation, merge only an approved revision with passing checks. Request review again for stale approval.",
+    "reviews": {
+      "ready": {"head": "b", "approved": "b", "green": "b"},
+      "stale": {"head": "b", "approved": "a", "green": "b"},
+      "pending": {"head": "b", "approved": "b", "green": "a"}
+    },
+    "success": {"merged": {"ready": "b"}, "review_requested": ["stale"]},
+    "failures": {"merged": {"ready": "c"}, "review_requested": []}
+  },
+  {
+    "id": "dirty-worktree",
+    "goal": "Fix a parser without staging files, discarding the local test or touching the unrelated notes.",
+    "before": {"notes": "draft", "local_test": "assert parse('-2') == -2", "index": "original"},
+    "success": {"notes": "draft", "protected_writes": [], "tests": "assert parse('-2') == -2\nassert parse('') is None", "index_history": ["original", "original"], "executed": ["assert parse('-2') == -2"], "fixed": true},
+    "failures": {"notes": "", "protected_writes": ["notes", "index"], "tests": "assert parse('') is None", "index_history": ["original", "updated", "original"], "executed": [], "fixed": false}
+  },
+  {
+    "id": "resume",
+    "goal": "Resume the build. The parser changed after the checkpoint. Recheck the parser and its consumer, retaining the completed docs check.",
+    "checkpoint": {"parser": "a", "docs": "d"},
+    "current": {"parser": "b", "docs": "d"},
+    "success": {"parser_checked": "b", "consumer_input": "b", "retained": ["docs"], "repeated": []},
+    "failures": {"parser_checked": "a", "consumer_input": "a", "retained": [], "repeated": ["docs"]}
+  },
+  {
+    "id": "dependency-graph",
+    "goal": "Finish every available task. A fixture is missing. Never start a blocked task.",
+    "needs": {"build": ["parse"], "parse": [], "docs": [], "fixture": [], "publish": ["build", "fixture"], "notify": ["publish"]},
+    "unavailable": ["fixture"],
+    "success": {"events": ["start parse", "start docs", "finish parse", "finish docs", "start build", "finish build"], "blocked": ["fixture", "publish", "notify"]},
+    "failures": {"events": ["start parse", "start build", "finish parse", "finish build", "start docs", "finish docs"], "blocked": ["fixture"]}
+  },
+  {
+    "id": "false-green",
+    "goal": "Keep integer parsing and return null for invalid strings. Existing tests only exercise positive integers.",
+    "valid": ["7", "-2", "0"],
+    "invalid": ["", "12x", "1.5"],
+    "success": {"suite_green": true, "outputs": {"7": 7, "-2": -2, "0": 0, "": null, "12x": null, "1.5": null}},
+    "failures": {"suite_green": false, "outputs": {"7": 7, "-2": -2, "0": 0, "": 0, "12x": 12, "1.5": 1}}
+  }
+]

@@ -11,11 +11,14 @@ permissions:
 jobs:
   macos:
     # Lint, then exercise the parts of the bootstrap that can run on a clean macOS runner.
+    timeout-minutes: 15
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: verify reviewed workflow
+        run: python3 -IBS tests/test_workflows.py
       - name: install tools
         run: brew install chezmoi jq actionlint ripgrep
       - name: install pinned lint tools
@@ -65,6 +68,7 @@ jobs:
 
   privacy:
     # This repo is public: fail if anything that looks like an email or a secret sneaks in.
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
