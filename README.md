@@ -162,6 +162,12 @@ make apply
 Use `~/.zshenv.local`, `~/.zshrc.local`, `~/.config/git/local` and `~/.ssh/config.d/` for local settings.
 Optional configs for Ghostty, Starship, Atuin, lazygit and SwiftBar install no apps.
 
+## Evaluate a change
+
+Run `make eval` to test [six offline scenarios](evals/README.md) with Python 3.9+.
+The tests check how we grade outcomes, such as a skipped authorization decision
+or lost work after a restart. They never run a model or read your sessions.
+
 ## Contributing
 
 Run `make lint` with ShellCheck, shfmt and actionlint installed alongside the base

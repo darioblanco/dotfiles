@@ -24,3 +24,12 @@ It is **public**. `CLAUDE.md` imports this file.
 - Run `make check`, `brew bundle check --no-upgrade --file=Brewfile` and a private-data
   check before committing. Preview optional dotfiles with `make diff`.
 - Use Conventional Commits and a feature branch with a PR. Never force-push main.
+
+## Public CI
+
+Use GitHub-hosted runners, read-only permissions and pinned actions. Keep personal
+runners, credentials, usage data and live model execution out of CI. Review every
+workflow diff, including dependency updates, before updating the SHA256 digest
+in `tests/test_workflows.py`. Compute it with `shasum -a 256 .github/workflows/check.yaml`.
+The digest catches drift. A change to the workflow could also change or skip the
+test, so enforce isolation separately in repository settings.
