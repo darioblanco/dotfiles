@@ -1,49 +1,53 @@
 # A personal software factory on macOS
 
-Give an agent an outcome, a way to prove it and a limit on what it may change.
-Use a repository for project knowledge, [Rex](https://www.superlogical.com/rex) for
-sessions and a private checkpoint for work that crosses sessions. One agent can run
-the whole example below.
+Give a coding agent a goal, a test you trust and a clear limit on what it may change.
+Let it choose the steps. A second session should be able to pick up the work and
+verify the result without asking you to reconstruct the first conversation.
 
-## Start small
+This repository shares [engineering defaults](home/dot_agents/AGENTS.md) and
+[skills](home/dot_agents/skills) across Codex, Claude Code and Antigravity CLI.
+[Rex](https://www.superlogical.com/rex) keeps terminal sessions together.
+You can [try the workflow](#try-one-goal) with one agent before installing anything here.
 
-Install the Apple Command Line Tools (`xcode-select --install`), [Homebrew](https://brew.sh)
-and [Rex](https://www.superlogical.com/rex/docs/installation). Pick one CLI from
-[Codex](https://developers.openai.com/codex/cli/), [Claude Code](https://code.claude.com/docs/en/setup)
-or [Antigravity](https://antigravity.google/docs/cli/). Sign in with the account you intend to use.
-Clone your fork and open its directory in Rex.
+## Install the shared setup
 
-Read [the defaults](home/dot_agents/AGENTS.md) and [the permissions](#permissions) first.
-Back up local agent files. This is a shared profile for all three clients, even if you
-install only one CLI. It assumes the default home directories and subscription logins.
+1. Install the Apple Command Line Tools (`xcode-select --install`), [Homebrew](https://brew.sh)
+   and [Rex](https://www.superlogical.com/rex/docs/installation).
+2. Install and sign in to [Codex](https://developers.openai.com/codex/cli/),
+   [Claude Code](https://code.claude.com/docs/en/setup) or
+   [Antigravity CLI](https://antigravity.google/docs/cli/). One is enough.
+3. Clone this repository using the URL under **Code**. Open a shell in Rex at the
+   root of the clone. Read [Permissions](#permissions) and back up your agent files.
+
+**The installer writes settings for all three clients.** It expects their default
+home directories. It leaves your shell, Git identity and existing chezmoi source alone.
 
 ```sh
 make install
 make doctor AGENT=codex
 ```
 
-- The [Brewfile](Brewfile) installs chezmoi and jq for settings, Git for worktrees,
-  gh for reviews and ripgrep for search. Homebrew resolves their dependencies.
-  Bring your own project runtimes, editors, containers and apps.
-- `make install-agents` skips Homebrew. It applies only `~/.agents`, `~/.codex`,
-  `~/.claude` and `~/.gemini` from this checkout. It leaves shell files, Git identity
-  and the configured chezmoi source alone. If a local file conflicts, reconcile it
-  before retrying. An uninitialized chezmoi configuration can produce a template warning.
-- Run the installer in Rex to register its native skills and hooks. Check `rex skill status`
-  and review the hook in Codex with `/hooks`. Restart existing agents to load changes.
-- Use `AGENT=claude` or `AGENT=agy` to select another login check. Omit it to check all
-  three. The doctor checks shared settings and Rex integration in every case. It
-  does not send a task to a model.
+Choose `AGENT=claude` or `AGENT=agy` for another CLI. Omitting `AGENT` checks all three.
+The doctor checks shared files, both Rex integrations and the selected login.
+It makes no model request. Review the Rex hook in Codex with `/hooks` and restart
+existing agents so they load the changes.
 
-## Try a goal you can verify
+The [Brewfile](Brewfile) installs chezmoi, jq, Git, gh and ripgrep. If you have those,
+use `make install-agents` to skip Homebrew. Run it again after updating the checkout.
+If it reports a conflict, compare your local file with the source under `home/`
+and keep any personal changes before retrying.
 
-In a disposable directory with Python 3, create a small parser and a passing test.
-The last line simulates someone adding an uncommitted test while you were away.
+## Try one goal
+
+Run this in a shell with Python 3 and Git. The example uses a temporary repository
+and stages a baseline so you can inspect the agent's changes without a first commit.
+The final line adds someone else's unfinished edit.
 
 ```sh
-mkdir parser-demo
-cd parser-demo
+demo=$(mktemp -d) || exit 1
+cd "$demo" || exit 1
 git init -b main
+printf 'progress.md\n__pycache__/\n' >.gitignore
 printf 'def parse(text):\n    return int(text)\n' >parser.py
 cat >test_parser.py <<'PYTHON'
 import unittest
@@ -53,103 +57,77 @@ class TestParser(unittest.TestCase):
     def test_existing(self):
         self.assertEqual(parse("7"), 7)
 PYTHON
-python3 -B -m unittest
-git add parser.py test_parser.py
-git commit -m "test: record valid parser behavior"
-git switch -c fix/parser
+git add .gitignore parser.py test_parser.py
 printf '\n    def test_negative(self):\n        self.assertEqual(parse("-2"), -2)\n' >>test_parser.py
 ```
 
-Start the agent here. Give it this goal. Try interrupting after the regression test
-and asking a new session to resume using the checkpoint.
+Run `python3 -B -m unittest`. Both tests should pass. Start `codex`, `claude` or
+`agy` in this directory. Paste the following as a normal request. If you installed
+the shared skills, ask the agent to use [run-goal](home/dot_agents/skills/run-goal/SKILL.md).
 
 ```text
-Use run-goal. Return None for "", "12x" and "1.5". Preserve integer results
-and existing local edits. Show a failing assertion first. Finish with
-python3 -B -m unittest and inspect the diff. Keep a checkpoint in .git/progress.md.
-Limit the run to six test invocations. Work locally. No commits or network access.
+Make parse return None for "", "12x" and "1.5". Preserve valid integers and
+the existing unstaged edit. Add a regression test and show it failing before
+fixing the parser. Finish with python3 -B -m unittest and inspect git diff.
+Record the goal, checks, remaining budget and next step in progress.md.
+Use at most six test runs. No network, staging, commits or publishing.
 ```
 
-Check the outcome yourself. Both valid inputs should still pass, all three invalid
-values should return None and the unstaged negative test should survive. Inspect
-`git diff` and `git status --short`. A successful task leaves the publishing decision with you.
+To test recovery, interrupt after the failing test and checkpoint. Open another
+session in the same directory and ask it to resume from `progress.md`, compare
+the checkpoint with the current diff and continue within the remaining budget.
+Keep secrets out of the checkpoint. Git ignores it, but local tools can read it.
 
-## Work in Rex
-
-Use one session per goal. Give each writer a separate worktree. A second tab shares
-the same files until you set a different working directory. Keep a single coordinator
-responsible for integration and publication.
+Check the result independently from the shell.
 
 ```sh
-# Start in the repository. The CLI returns IDs for the new session and terminal.
-rex new parser -c "$PWD" --window implement -- codex
-# Inside that Rex session, run a finite check without stealing focus.
-rex run -s "$REX_SESSION" -c "$PWD" --focus=false --wait --label checks -- make check
-# Open a second tab for inspection in the same repository.
-rex window new -s "$REX_SESSION" inspect -c "$PWD" --focus=false --keep-open -- git status -sb
+(
+set -e
+python3 -B -m unittest
+python3 -B - <<'PYTHON'
+from parser import parse
+assert [parse(s) for s in ("7", "-2", "", "12x", "1.5")] == [7, -2, None, None, None]
+PYTHON
+git diff
+git status --short
+)
 ```
 
-Use the session picker to return from another device. Check `rex whoami --json` before
-targeting a pane, and use the IDs from `rex window ls -s "$REX_SESSION" --json`.
-A timeout can leave a running command. Inspect the tab before retrying. Keep Remote
-Control off unless you need app actions. Agent access to Rex can run commands as you.
-Never use a terminal to bypass an agent's sandbox or to type into an unrelated session.
+Look for the original negative test and the new regression test in the unstaged
+diff. The initial files should still be staged. A passing suite alone would miss
+an agent that removed the negative test.
 
-The [official Rex skill](https://www.superlogical.com/rex/docs/automate/agent-skill)
-loads its guide from the installed CLI. `rex skill status` checks the hooks. Run
-`make install-agents` again after installing Rex or adding an agent. The installer
-preserves the session naming preference. For Antigravity, ask it to read `rex skill show`
-inside a Rex terminal. No custom agent daemon is required.
+## Take it to a real project
 
-### Run a goal in any repository
-
-Use the built-in `/goal` command in [Codex](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex),
-[Claude Code](https://code.claude.com/docs/en/commands) or [Antigravity](https://antigravity.google/docs/commands/goal/). This works with your normal login.
-Start with one session. A goal directs work across turns. It does not schedule a graph by itself.
-
-Define the outcome, checks, budget and what may be published. Let the agent choose
-reversible steps. For example, enter this in the agent session.
-
-```text
-/goal Fix malformed input handling in the parser. The malformed-input test must pass and existing valid
-inputs must produce identical output. Run the full suite. Work locally. Stop before publishing.
-Use run-goal. Stop after two retries without new evidence. Report any remaining blockers together.
-```
+Keep build commands, version pins, fixtures and review requirements in the project.
+Write down the outcome, acceptance check, budget and publishing boundary for each
+goal. Give the agent room to make reversible decisions inside that boundary.
 
 | Task | Needs | Evidence |
 | --- | --- | --- |
-| A. Reproduce the malformed input | None | A failing regression assertion |
-| B. Record valid inputs | None | Baseline output on the starting revision |
-| C. Fix the parser | A, B | Regression passes and baseline is unchanged |
-| D. Verify the integrated change | C | Clean full suite and review of the final diff |
+| A. Reproduce the bug | Nothing | A failing assertion |
+| B. Establish what must stay unchanged | Nothing | Valid outputs on the original code |
+| C. Fix the behavior | A and B | Regression passes and valid outputs match |
+| D. Verify the combined change | C | Full suite and review of the final diff |
 
-Run A and B independently where permitted. Give each writer a separate
-worktree. Integrate both revisions before starting C. Run D on the combined revision.
-If A or B changes, repeat C and D. For a small change, use the same order in one session.
+One agent can follow this order. The skill tracks dependencies through instructions
+and checkpoints. There is no background scheduler. If an input changes, recheck
+the tasks that used it. For longer runs, see [Anthropic's approach to session handoffs](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents).
 
-Keep a private checkpoint with each task’s input revisions, result, checks and next action.
-On resume, compare it with the current diff and remote state. Set a time or retry limit.
-Use repository rules for review and publication. Recheck approval and CI on the exact
-revision before publishing dependent work. Keep credentials and publishing tools out
-of workers that read untrusted inputs. See [Anthropic’s guidance on long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents).
+Add a second writer only when the tasks can change separate files. Use separate Git
+worktrees and isolate shared resources such as ports and databases. One coordinator
+integrates the changes and checks CI and required reviews on the exact commit before
+any authorized merge.
 
-## What belongs where
+In a Rex shell in the demo directory, run the tests in a new tab and wait
+for their exit status without moving focus.
 
-| Scope | Responsibility |
-| --- | --- |
-| Computer | Shared [instructions](home/dot_agents/AGENTS.md), sandbox preferences, CLI logins and [skills](home/dot_agents/skills) |
-| Project | Build and test commands, version pins, architecture, review rules and CI |
-| Goal | Acceptance examples, allowed side effects, time or retry budget, current evidence |
-| Operator | Decisions about paid resources, credentials, destructive actions and publication |
+```sh
+rex run -s "$REX_SESSION" -c "$PWD" --focus=false --wait --label tests -- python3 -B -m unittest
+```
 
-Start with one writer. Add a second only when its input is stable and its files are
-independent. Worktrees share Git data and can still share databases, ports and credentials.
-Give concurrent tests separate local resources. Remove worktrees manually after inspecting
-ignored files. This setup has no background scheduler or automatic worktree deletion.
-
-Measure how often you intervene, how often a resumed task repeats work and whether an
-independent check catches wrong results. When a step keeps failing, improve the test or
-the environment first. Keep a global rule only if it helps across projects.
+A new pane still shares the files. Check `rex skill status` for Codex and Claude Code.
+For Antigravity, use `rex skill show` in Rex. See the [Rex skill guide](https://www.superlogical.com/rex/docs/automate/agent-skill).
 
 ## Permissions
 
@@ -170,8 +148,8 @@ the environment first. Keep a global rule only if it helps across projects.
 
 ## Optional personal dotfiles
 
-If you want chezmoi to manage your shell, SSH and Git settings too, inspect `home/`
-first. This changes your configured source and asks for Git identity. Use a public
+Return to the root of the dotfiles clone. To manage shell, SSH and Git settings too,
+inspect `home/` first. This changes your configured source and asks for Git identity. Use a public
 no-reply address for public commits. Keep personal packages in your own Brewfile
 outside the clone. Existing apps are left installed.
 
@@ -183,7 +161,6 @@ make apply
 
 Use `~/.zshenv.local`, `~/.zshrc.local`, `~/.config/git/local` and `~/.ssh/config.d/` for local settings.
 Optional configs for Ghostty, Starship, Atuin, lazygit and SwiftBar install no apps.
-Use `make install-agents` again after updating the checkout.
 
 ## Contributing
 
