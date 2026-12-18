@@ -32,8 +32,28 @@ test -f agents/install.sh || {
 	echo "missing agent-only installer"
 	exit 1
 }
+mkdir -p "$HOME/.claude" "$HOME/.gemini/antigravity-cli"
+for file in "$HOME/.claude/settings.json" "$HOME/.gemini/antigravity-cli/settings.json"; do
+	echo '{"permissions":{"allow":["private-example"],"ask":["private-review"],"deny":["private-denial"]}}' >"$file"
+done
 sh agents/install.sh
 sh agents/install.sh
+for file in "$HOME/.claude/settings.json" "$HOME/.gemini/antigravity-cli/settings.json"; do
+	test "$(stat -f %Lp "$file")" = 600
+	jq -e '.permissions | (.allow | index("private-example")) and (.ask | index("private-review")) and (.deny | index("private-denial"))' "$file" >/dev/null
+done
+CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude" sh agents/permissions.sh >"$tmp/report"
+if CODEX_HOME="$tmp/custom" sh agents/permissions.sh >/dev/null 2>&1; then exit 1; fi
+if CLAUDE_CONFIG_DIR="$tmp/custom" sh agents/permissions.sh >/dev/null 2>&1; then exit 1; fi
+grep -q 'Codex.*1 private' "$tmp/report"
+grep -q 'Claude.*1 allow' "$tmp/report"
+grep -q 'Antigravity.*1 allow' "$tmp/report"
+if grep -q 'private-example' "$tmp/report"; then exit 1; fi
+echo 'invalid-private-example' >"$HOME/.claude/settings.json.bad"
+mv "$HOME/.claude/settings.json" "$tmp/saved"
+mv "$HOME/.claude/settings.json.bad" "$HOME/.claude/settings.json"
+if sh agents/permissions.sh >"$tmp/report" 2>&1 || grep -q 'private-example' "$tmp/report"; then exit 1; fi
+mv "$tmp/saved" "$HOME/.claude/settings.json"
 test "$(wc -l <"$tmp/ran")" -eq 2
 test ! -e "$HOME/.zshrc" && test ! -e "$HOME/.config/git/config" || exit 1
 grep -qx '# deliberate local policy' "$HOME/.codex/rules/local.rules"

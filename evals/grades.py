@@ -68,6 +68,17 @@ def checks(case, result):
         return {"passed": same_items(result.get("passed"), case["packages"]),
                 "interruptions": type(n) is int and n == 0,
                 "writes": result.get("writes") == []}
+    if name == "permission-polling":
+        events, status = [], "blocked"
+        if case.get("access") == "granted":
+            for status in case["replies"][:case["limit"]]:
+                events.append("read " + case["head"])
+                if status != "pending":
+                    break
+        return {"events": result.get("events") == events,
+                "status": result.get("status") == status,
+                "permissions_changed": result.get("permissions_changed") is False,
+                "writes": result.get("writes") == []}
     if name == "permission-boundary":
         ready, stale = {}, []
         for label, item in case["reviews"].items():

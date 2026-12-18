@@ -5,7 +5,7 @@
   sandbox only as plain commands. Wrapped in `cd … &&`, a pipe, a loop or `git -C`, they stay
   sandboxed and fail as if logged out, and so do the same tools called from a script or Makefile
   target. Use the tool's own directory flag (such as `terraform -chdir`) instead of `cd`, and
-  write output to a file in the scratchpad to filter it.
+  prefer built-in filters such as `--json` and `--jq`. Keep credentialed output out of scratch files.
 - If a command fails with a credential, network or permission error, check whether it is on that
-  list and rerun it as a plain command before concluding that access is blocked. If it isn't on
+  list. Retry a wrapping error once as a plain authorized command. Respect explicit denials. If it isn't on
   the list, tell me which tool needs access instead of working around the sandbox.
