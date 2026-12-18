@@ -165,9 +165,23 @@ for shells, interpreters, package managers and authenticated API clients. Keep p
 and destructive operations behind their existing checks. Remove an exception in its native
 file when the task ends. Never commit those files or copy grants between clients.
 
-For a week, count visible interruptions and avoidable repeats per comparable completed
-goal locally. Track blocked goals separately. Hook requests can include automatic decisions.
-Keep measurements, transcripts and provider identifiers out of the repository.
+### Optional weekly report
+
+On macOS, install the report from a reviewed checkout. Installation alone leaves collection
+off. Enabling registers user hooks for both Codex and Claude Code and a daily cleanup job.
+Review new Codex hooks with `/hooks` and start fresh sessions. Run these commands from a
+trusted terminal.
+
+```sh
+make install-report
+~/.local/bin/agent-report --enable
+~/.local/bin/agent-report --days 7
+```
+
+Add `--github` to fetch live delivery statistics for your authored PRs with the signed-in
+GitHub CLI. Only this option contacts GitHub. No model calls, scheduled uploads or public
+runners are involved. Use `agent-report --disable` to detach the report hooks and erase
+measurements. Read [measurement and privacy limits](docs/agent-report.md) before enabling.
 
 ## Optional personal dotfiles
 
