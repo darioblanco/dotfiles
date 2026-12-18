@@ -24,7 +24,12 @@ Follow the repository's rules, toolchain and checks. Keep work focused on the re
   Never bypass a denial through another terminal. Keep unrelated changes intact.
 - Test locally. Access to staging, production, real customer data or secrets requires explicit
   authorization. Never print secrets. Verify tool flags and APIs from source or documentation.
-- Run credentialed Git and GitHub commands individually. Set the working directory on the tool.
+- Prefer a connected read tool when it answers the question. Run credentialed Git and GitHub
+  commands individually. Set the working directory on the tool. Use structured output such as
+  `gh pr view --json headRefOid,reviewDecision,statusCheckRollup` to collect related facts once.
+- Use the repository's existing check targets. For pending work, prefer completion notifications
+  or a single bounded watcher. Otherwise back off between reads and set a deadline. Recheck
+  the current revision before acting. Stop on denial and report what needs authorization.
 - Use `dependency-check` before adding or upgrading dependencies. Respect lockfiles, release
   cooldowns and script restrictions. Ask before allowing new install scripts.
 

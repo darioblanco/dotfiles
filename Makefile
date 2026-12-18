@@ -2,7 +2,7 @@
 SHELL := /usr/bin/env bash
 SCRIPTS := agents/*.sh home/dot_config/swiftbar/executable_* claude/*.sh tests/*.sh home/dot_local/bin/executable_* home/dot_claude/modify_* home/dot_claude/executable_* home/dot_codex/modify_* home/dot_codex/rules/modify_* home/dot_gemini/antigravity-cli/modify_*
 
-.PHONY: install-agents doctor help install brew apply diff lint check eval sandbox-report
+.PHONY: install-agents doctor help install brew apply diff lint check eval permissions sandbox-report
 
 help: ## list available commands
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -41,6 +41,9 @@ lint: eval ## lint scripts, workflows and the Claude policy (what CI runs)
 	sh tests/codex-hooks-merge-test.sh
 	sh tests/codex-policy-test.sh
 	sh tests/antigravity-test.sh
+
+permissions: ## count native user rules without printing their contents
+	@sh agents/permissions.sh
 
 sandbox-report: ## count hosts and paths the Claude sandbox blocked (DAYS=30)
 	@sh claude/sandbox-report.sh

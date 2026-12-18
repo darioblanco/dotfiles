@@ -146,6 +146,29 @@ For Antigravity, use `rex skill show` in Rex. See the [Rex skill guide](https://
   denied. For untrusted code, use a separate environment without credentials or access
   to your terminal sessions. Never publish a private checkpoint or a tool transcript.
 
+### Keep reviewed permissions on one machine
+
+Run `make permissions` before and after applying. It counts entries in the default
+user settings without printing commands. It cannot tell which grants are safe, which
+project or managed rules apply, or how often a person answered a prompt.
+
+| Client | Private policy that survives another install |
+| --- | --- |
+| Codex | Put deliberate prefix rules in `~/.codex/rules/local.rules`. Keep this file private. The installer leaves it alone. |
+| Claude Code | Review user rules in `/permissions`. The installer unions the `permissions.allow`, `ask` and `deny` arrays in `~/.claude/settings.json`. |
+| Antigravity CLI | Edit the same arrays in `~/.gemini/antigravity-cli/settings.json`. The installer preserves them and adds credential denies. |
+
+Start with no extra grants. If a reviewed, repeatable read keeps interrupting work, first
+try a connected read tool or one structured query. Check the full scope of a rule before
+saving it. A command prefix can permit additional arguments. Avoid blanket approvals
+for shells, interpreters, package managers and authenticated API clients. Keep publishing
+and destructive operations behind their existing checks. Remove an exception in its native
+file when the task ends. Never commit those files or copy grants between clients.
+
+For a week, count visible interruptions and avoidable repeats per comparable completed
+goal locally. Track blocked goals separately. Hook requests can include automatic decisions.
+Keep measurements, transcripts and provider identifiers out of the repository.
+
 ## Optional personal dotfiles
 
 Return to the root of the dotfiles clone. To manage shell, SSH and Git settings too,
@@ -164,7 +187,7 @@ Optional configs for Ghostty, Starship, Atuin, lazygit and SwiftBar install no a
 
 ## Evaluate a change
 
-Run `make eval` to test [ten offline scenarios](evals/README.md) with Python 3.9+.
+Run `make eval` to test [offline scenarios](evals/README.md) with Python 3.9+.
 The tests check how we grade outcomes, such as a skipped authorization decision
 or lost work after a restart. They never run a model or read your sessions.
 
