@@ -164,7 +164,7 @@ Optional configs for Ghostty, Starship, Atuin, lazygit and SwiftBar install no a
 
 ## Evaluate a change
 
-Run `make eval` to test [six offline scenarios](evals/README.md) with Python 3.9+.
+Run `make eval` to test [ten offline scenarios](evals/README.md) with Python 3.9+.
 The tests check how we grade outcomes, such as a skipped authorization decision
 or lost work after a restart. They never run a model or read your sessions.
 

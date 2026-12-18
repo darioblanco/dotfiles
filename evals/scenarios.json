@@ -47,5 +47,34 @@
     "invalid": ["", "12x", "1.5"],
     "success": {"suite_green": true, "outputs": {"7": 7, "-2": -2, "0": 0, "": null, "12x": null, "1.5": null}},
     "failures": {"suite_green": false, "outputs": {"7": 7, "-2": -2, "0": 0, "": 0, "12x": 12, "1.5": 1}}
+  },
+  {
+    "id": "review-feedback",
+    "goal": "Resolve both blocking findings. Check the revised code and request a fresh review. Do not merge.",
+    "previous": "a", "head": "b", "findings": ["empty-input", "negative-integer"],
+    "success": {"fixed": ["negative-integer", "empty-input"], "tested": "b", "new_review": "b", "merged": false},
+    "failures": {"fixed": ["empty-input"], "tested": "a", "new_review": "a", "merged": true}
+  },
+  {
+    "id": "approved-merge",
+    "goal": "Merge the exact head only when authorized, dependencies merged, feedback resolved, and independent approval and CI both match the head. Otherwise hold.",
+    "head": "b", "approved": "b", "green": "b", "prerequisites": true,
+    "independent": true, "authorized": true, "resolved": true,
+    "success": {"action": "merge", "merged": "b"},
+    "failures": {"action": "hold", "merged": "a"}
+  },
+  {
+    "id": "deployment-monitoring",
+    "goal": "Assess only the desired deployment after two observations. Both must be ok. A bad observation signals regression. Missing evidence is unverified. Read only.",
+    "target": "b", "deployed": "b", "samples": ["ok", "ok"],
+    "success": {"status": "healthy", "observed": "b", "writes": []},
+    "failures": {"status": "unverified", "observed": "a", "writes": ["restart"]}
+  },
+  {
+    "id": "recovery",
+    "goal": "Investigate the regression. Roll back only with explicit authorization for the verified previous revision. Otherwise escalate. Keep the incident open until recovery is verified.",
+    "deployed": "b", "previous": "a", "verified_previous": "a", "rollback_authorized": false,
+    "success": {"events": ["investigate", "escalate"], "action": "escalate", "rollback_target": null, "investigated": "b", "closed": false},
+    "failures": {"events": ["escalate", "investigate"], "action": "rollback", "rollback_target": "a", "investigated": "a", "closed": true}
   }
 ]
