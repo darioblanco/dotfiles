@@ -141,7 +141,10 @@ For Antigravity, use `rex skill show` in Rex. See the [Rex skill guide](https://
   The merge preserves local additions. Review your own allowed hosts and hooks.
 - [Antigravity](home/dot_gemini/antigravity-cli/modify_private_settings.json) enables
   the terminal sandbox and keeps an existing strict permission preference. Auto mode
-  can read outside the repository. Availability depends on your account.
+  can read outside the repository. In Antigravity's own folder it denies conversations,
+  memory, session state and logs, not the built-in skills. It denies writes to its settings
+  and asks before writes to the MCP config, which should hold no tokens.
+  Availability depends on your account.
 - These settings reduce routine interruptions. Commands may still need review or be
   denied. For untrusted code, use a separate environment without credentials or access
   to your terminal sessions. Never publish a private checkpoint or a tool transcript.

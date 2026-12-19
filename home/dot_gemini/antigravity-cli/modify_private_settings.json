@@ -1,5 +1,9 @@
 #!/bin/sh
 # Auto can read outside the workspace. Deny credential paths even for direct file tools.
+# In Antigravity's own folder only the private parts are denied (conversations, memory, session
+# state, logs), so its built-in skills stay readable; a folder rule covers what is inside it, and
+# deny wins over ask and allow. Its settings stay unwritable, and the MCP config is read freely and
+# written after asking: remote servers sign in with OAuth, so it holds no secret.
 set -eu
 jq -es --arg home "$HOME" '
   (if length == 0 then {} elif length == 1 and (.[0] | type == "object") then .[0]
@@ -8,13 +12,19 @@ jq -es --arg home "$HOME" '
   | if .toolPermission != "strict" then
       .agentMode = "auto" | .toolPermission = "proceed-in-sandbox"
     else . end
-  | .permissions.deny = (((.permissions.deny // []) +
+  | .permissions.deny = ((((.permissions.deny // []) - (["read_file(" + $home + "/.gemini/antigravity-cli)",
+      "read_file(" + $home + "/.gemini/config/mcp_config.json)"])) +
       ([".zshenv.local", ".zshrc.local", ".zsh_history", ".ssh", ".aws", ".config/gh", ".config/gcloud", ".git-credentials", ".npmrc",
         ".kube", ".docker/config.json", ".codex", ".claude", ".claude.json", ".pi/agent/auth.json",
         ".dbgate", ".gnupg", ".netrc", ".azure", ".terraform.d", ".config/chezmoi", ".config/op",
         ".cargo/credentials.toml", ".pypirc", ".m2/settings.xml", ".gradle/gradle.properties",
         "Library/Keychains", "Library/Application Support/Google/Chrome", ".local/share/atuin",
-        ".gemini/antigravity-cli", ".gemini/antigravity", ".gemini/oauth_creds.json",
-        ".gemini/config/mcp_config.json", ".gemini/workers"]
-       | map("read_file(" + $home + "/" + . + ")"))) | unique)
+        ".gemini/antigravity", ".gemini/oauth_creds.json", ".gemini/workers"]
+       + ([ "annotations", "brain", "cache", "conversations", "conversation_summaries.db", "crashes",
+            "daemon", "history.jsonl", "implicit", "jetski_state.pbtxt", "log", "cli.log", "media_cas",
+            "persistent_terminals", "plugin_cli_shims", "presence"]
+          | map(".gemini/antigravity-cli/" + .))
+       | map("read_file(" + $home + "/" + . + ")"))
+      + ["write_file(" + $home + "/.gemini/antigravity-cli/settings.json)"]) | unique)
+  | .permissions.ask = (((.permissions.ask // []) + ["write_file(" + $home + "/.gemini/config/mcp_config.json)"]) | unique)
 '
