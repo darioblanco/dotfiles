@@ -28,6 +28,10 @@ grep -q 'decision="forbidden"' home/dot_codex/rules/safety.rules
 if grep -q 'decision="allow"' home/dot_codex/rules/safety.rules; then
 	exit 1
 fi
+for rule in '["gh", "pr", "merge"]' '["git", "reset", "--hard"]' '["git", ["clean", "restore"]]' \
+	'["git", "checkout", ["--", "."]]' '["git", "stash", ["drop", "clear"]]'; do
+	grep -Fqx "prefix_rule(pattern=$rule, decision=\"forbidden\")" home/dot_codex/rules/safety.rules
+done
 tools='[apps.example.tools."example.edit"]
 approval_mode = "approve"
 enabled = true
