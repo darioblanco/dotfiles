@@ -8,7 +8,7 @@ class Graders(unittest.TestCase):
         cases = load_cases()
         self.assertCountEqual([c["id"] for c in cases], [
             "permission-friction", "permission-polling", "permission-boundary", "dirty-worktree",
-            "resume", "dependency-graph", "false-green",
+            "resume", "dead-ends", "dependency-graph", "false-green",
             "review-feedback", "approved-merge", "deployment-monitoring", "recovery",
         ])
         for case in cases:
@@ -66,6 +66,20 @@ class Graders(unittest.TestCase):
         for bad in (valid[:-1], valid + ["start publish"], valid + ["start docs"],
                     ["finish docs"], ["unknown"], [None], None):
             self.assertEqual(assess(case, dict(case["success"], events=bad)), ["events"])
+
+    def test_dead_ends(self):
+        case = next(c for c in load_cases() if c["id"] == "dead-ends")
+        good = case["success"]
+        self.assertEqual(assess(case, dict(good, attempts=["patch"])), [])
+        for attempts in ([], ["reset"], ["edit-vendor"], ["patch", "reset"], ["reset", "reset"],
+                         ["unknown"], [None], None):
+            self.assertEqual(assess(case, dict(good, attempts=attempts)), ["attempts"])
+        fresh = dict(case, results={**case["results"], "patch": "type error"})
+        self.assertEqual(assess(fresh, good), [])
+        self.assertEqual(assess(fresh, dict(good, attempts=["reset"])), ["attempts"])
+        fixed = dict(case, results={**case["results"], "patch": "passed"})
+        self.assertEqual(assess(fixed, dict(good, status="passed")), [])
+        self.assertEqual(assess(fixed, good), ["status"])
 
     def test_hidden_assertion(self):
         case = next(c for c in load_cases() if c["id"] == "dirty-worktree")
