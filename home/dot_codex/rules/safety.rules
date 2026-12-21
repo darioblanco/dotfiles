@@ -2,3 +2,10 @@
 prefix_rule(pattern=["codex", "--dangerously-bypass-approvals-and-sandbox"], decision="forbidden")
 prefix_rule(pattern=["codex", "exec", "--dangerously-bypass-approvals-and-sandbox"], decision="forbidden")
 prefix_rule(pattern=["claude", "--dangerously-skip-permissions"], decision="forbidden")
+# Never merge pull requests or discard uncommitted or stashed work. Prefix rules cannot
+# match later arguments, so `gh api` merges, `--admin` and `git -C` forms stay unmatched.
+prefix_rule(pattern=["gh", "pr", "merge"], decision="forbidden")
+prefix_rule(pattern=["git", "reset", "--hard"], decision="forbidden")
+prefix_rule(pattern=["git", ["clean", "restore"]], decision="forbidden")
+prefix_rule(pattern=["git", "checkout", ["--", "."]], decision="forbidden")
+prefix_rule(pattern=["git", "stash", ["drop", "clear"]], decision="forbidden")

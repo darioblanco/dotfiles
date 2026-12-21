@@ -42,6 +42,12 @@ for file in "$HOME/.claude/settings.json" "$HOME/.gemini/antigravity-cli/setting
 	test "$(stat -f %Lp "$file")" = 600
 	jq -e '.permissions | (.allow | index("private-example")) and (.ask | index("private-review")) and (.deny | index("private-denial"))' "$file" >/dev/null
 done
+# Irreversible Git and GitHub actions stay denied, once each, after a second install.
+jq -e '.permissions.deny as $d | all(
+  "Bash(gh pr merge *)", "Bash(gh api *merge*)", "Bash(gh * --admin*)",
+  "Bash(git * --hard*)", "Bash(git clean *)", "Bash(git checkout -- *)", "Bash(git checkout .*)",
+  "Bash(git checkout * -- *)", "Bash(git restore *)", "Bash(git stash drop *)", "Bash(git stash clear*)";
+  . as $r | [$d[] | select(. == $r)] | length == 1)' "$HOME/.claude/settings.json" >/dev/null
 CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude" sh agents/permissions.sh >"$tmp/report"
 if CODEX_HOME="$tmp/custom" sh agents/permissions.sh >/dev/null 2>&1; then exit 1; fi
 if CLAUDE_CONFIG_DIR="$tmp/custom" sh agents/permissions.sh >/dev/null 2>&1; then exit 1; fi

@@ -33,6 +33,10 @@ secrets='[
 #   sites, telemetry or analytics endpoints), since a sandboxed command could send data there;
 # - not here: work or private hosts (a project's .claude/settings.json or this machine's
 #   ~/.claude/settings.json) and hosts needed now and then (auto mode approves those per command).
+# permissions.deny also blocks merges, admin overrides and commands that discard uncommitted or
+# stashed work. Rules cannot make exceptions, so `git restore --staged` is denied too: unstage
+# with `git reset -- <path>`. Branch names never start with a dot, so `git checkout .*` only
+# matches paths.
 policy='{
   "attribution": { "commit": "", "pr": "", "sessionUrl": false },
 
@@ -107,7 +111,11 @@ policy='{
       "Edit(~/.config/git/**)",
       "Bash(gh gist *)", "Bash(gh ssh-key *)", "Bash(gh gpg-key *)", "Bash(gh auth token*)",
       "Bash(gh alias set *)", "Bash(gh extension install *)",
-      "Bash(tailscale *)", "Bash(*Tailscale.app*)"
+      "Bash(tailscale *)", "Bash(*Tailscale.app*)",
+      "Bash(gh pr merge *)", "Bash(gh api *merge*)", "Bash(gh * --admin*)",
+      "Bash(git * --hard*)", "Bash(git clean *)", "Bash(git checkout -- *)", "Bash(git checkout .*)",
+      "Bash(git checkout * -- *)", "Bash(git restore *)", "Bash(git stash drop *)",
+      "Bash(git stash clear*)"
     ],
     "ask": [
       "Bash(terraform apply*)", "Bash(terraform destroy*)", "Bash(terraform import*)",
