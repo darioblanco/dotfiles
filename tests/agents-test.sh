@@ -48,11 +48,16 @@ jq -e '.permissions.deny as $d | all(
   "Bash(git * --hard*)", "Bash(git clean *)", "Bash(git checkout -- *)", "Bash(git checkout .*)",
   "Bash(git checkout * -- *)", "Bash(git restore *)", "Bash(git stash drop *)", "Bash(git stash clear*)";
   . as $r | [$d[] | select(. == $r)] | length == 1)' "$HOME/.claude/settings.json" >/dev/null
+# Git runs without a prompt, git -C network commands keep the user's login, and force pushes still ask.
+jq -e '(.permissions.allow | map(select(. == "Bash(git *)")) | length == 1) and
+  (["git -C * fetch *", "git -C * pull *", "git -C * push *", "git -C * ls-remote *"] - .sandbox.excludedCommands == []) and
+  (["Bash(git push *--force*)", "Bash(git push * -f*)", "Bash(git push *+*)", "Bash(git push --delete*)"] - .permissions.ask == [])' \
+	"$HOME/.claude/settings.json" >/dev/null
 CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude" sh agents/permissions.sh >"$tmp/report"
 if CODEX_HOME="$tmp/custom" sh agents/permissions.sh >/dev/null 2>&1; then exit 1; fi
 if CLAUDE_CONFIG_DIR="$tmp/custom" sh agents/permissions.sh >/dev/null 2>&1; then exit 1; fi
 grep -q 'Codex.*1 private' "$tmp/report"
-grep -q 'Claude.*1 allow' "$tmp/report"
+grep -q 'Claude.*2 allow' "$tmp/report"
 grep -q 'Antigravity.*1 allow' "$tmp/report"
 if grep -q 'private-example' "$tmp/report"; then exit 1; fi
 echo 'invalid-private-example' >"$HOME/.claude/settings.json.bad"

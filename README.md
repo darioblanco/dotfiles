@@ -136,7 +136,9 @@ For Antigravity, use `rex skill show` in Rex. See the [Rex skill guide](https://
   in `default.rules` and ordinary saved tool approvals. Inspect custom profiles, other
   rules and integrations separately. An explicit local rule can still grant broad access.
 - [Claude Code](home/dot_claude/modify_private_settings.json) requests Auto mode and
-  enables the sandbox. Review excluded commands carefully. Git network operations,
+  enables the sandbox. Git commands run without a prompt (`Bash(git *)`), except force
+  pushes and branch deletion, which ask, and merges and commands that discard work, which
+  are denied. Review excluded commands carefully. Git network operations,
   GitHub, cloud and container tools can run outside the sandbox with your credentials.
   They leave it only as a plain command: a [hook](home/dot_claude/hooks/executable_plain-commands.py)
   refuses one wrapped in `cd … &&`, a pipe or a redirection, which would fail as if logged out,
