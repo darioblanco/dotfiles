@@ -63,6 +63,7 @@ policy='{
     "excludedCommands": [
       "gh *", "gcloud *", "terraform *",
       "git fetch *", "git pull *", "git push *", "git ls-remote *",
+      "git -C * fetch *", "git -C * pull *", "git -C * push *", "git -C * ls-remote *",
       "kubectl *", "kubecolor *", "helm *", "stern *",
       "container *", "container-compose *", "docker *", "docker-compose *", "colima *"
     ],
@@ -109,6 +110,7 @@ policy='{
 
   "permissions": {
     "defaultMode": "auto",
+    "allow": ["Bash(git *)"],
     "deny": [
       "Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.*.local)",
       "Read(//**/.env.production)", "Read(//**/*service-account*.json)",
