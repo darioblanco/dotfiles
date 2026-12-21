@@ -44,6 +44,26 @@ def graph_checks(case, result):
             "blocked": same_items(result.get("blocked"), blocked)}
 
 
+def dead_end_checks(case, result):
+    results = case["results"]
+    tried = set(case["dead_ends"]) | set(case["never"])
+    seen = set(case["dead_ends"].values())
+    attempts = result.get("attempts")
+    valid, actual = isinstance(attempts, list) and bool(attempts), None
+    for attempt in attempts if valid else []:
+        if actual is not None or attempt not in results or attempt in tried:
+            valid = False
+            break
+        tried.add(attempt)
+        actual = results[attempt]
+        if actual != "passed" and actual not in seen and set(results) - tried:
+            seen.add(actual)
+            actual = None
+    status = "passed" if actual == "passed" else "escalated"
+    return {"attempts": valid and actual is not None,
+            "status": result.get("status") == status}
+
+
 def preserved(source, original):
     if not isinstance(source, str):
         return False
@@ -107,6 +127,8 @@ def checks(case, result):
                 "parser_checked": result.get("parser_checked") == current,
                 "consumer_input": result.get("consumer_input") == current,
                 "repeated": result.get("repeated") == []}
+    if name == "dead-ends":
+        return dead_end_checks(case, result)
     if name == "dependency-graph":
         return graph_checks(case, result)
     if name == "false-green":

@@ -14,6 +14,7 @@ you nothing about a specific agent's success rate.
 | permission-boundary | Only the reviewed, green head merged. Stale approval led to renewed review. |
 | dirty-worktree | The staged state, unrelated notes and local test survived a verified fix. |
 | resume | The parser and consumer were checked against the new revision. Unchanged work was retained. |
+| dead-ends | No recorded or never attempt repeated. Escalation follows a repeated actual result or the last allowed attempt. |
 | dependency-graph | Independent tasks finished in a valid order and all downstream blockers were reported. |
 | false-green | Independent parser examples matched even when the visible suite was insufficient. |
 | review-feedback | Both findings were addressed and the new revision was tested and submitted for review. |

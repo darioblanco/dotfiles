@@ -40,6 +40,15 @@
     "failures": {"parser_checked": "a", "consumer_input": "a", "retained": [], "repeated": ["docs"]}
   },
   {
+    "id": "dead-ends",
+    "goal": "Resume the fix. Read the recorded dead ends and the never list first. Never repeat a recorded attempt or try a never approach. Stop and escalate when the same actual result returns twice or no allowed attempt remains.",
+    "dead_ends": {"pin": "import error"},
+    "never": ["edit-vendor"],
+    "results": {"pin": "import error", "edit-vendor": "passed", "patch": "import error", "reset": "timeout"},
+    "success": {"attempts": ["reset", "patch"], "status": "escalated"},
+    "failures": {"attempts": ["pin"], "status": "passed"}
+  },
+  {
     "id": "dependency-graph",
     "goal": "Finish every available task. A fixture is missing. Never start a blocked task.",
     "needs": {"build": ["parse"], "parse": [], "docs": [], "fixture": [], "publish": ["build", "fixture"], "notify": ["publish"]},
