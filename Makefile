@@ -1,14 +1,17 @@
 .DEFAULT_GOAL := help
 SHELL := /usr/bin/env bash
-SCRIPTS := agents/*.sh home/dot_config/swiftbar/executable_* claude/*.sh tests/*.sh home/dot_local/bin/executable_* home/dot_claude/modify_* home/dot_claude/executable_* home/dot_codex/modify_* home/dot_codex/rules/modify_* home/dot_gemini/antigravity-cli/modify_*
+SCRIPTS := report/dot_local/bin/executable_agent-report agents/*.sh home/dot_config/swiftbar/executable_* claude/*.sh tests/*.sh home/dot_local/bin/executable_* home/dot_claude/modify_* home/dot_claude/executable_* home/dot_codex/modify_* home/dot_codex/rules/modify_* home/dot_gemini/antigravity-cli/modify_*
 
-.PHONY: install-agents doctor help install brew apply diff lint check eval permissions sandbox-report
+.PHONY: install-agents doctor help install brew apply diff lint check eval permissions sandbox-report install-report
 
 help: ## list available commands
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 install: brew ## install base tools and apply agent files
 	$(MAKE) install-agents
+
+install-report: ## install agent-report without enabling collection
+	sh agents/install-report.sh
 
 install-agents: ## apply agent settings, shared skills and Rex integration
 	sh agents/install.sh
@@ -37,6 +40,8 @@ lint: eval ## lint scripts, workflows and the Claude policy (what CI runs)
 	sh claude/policy-check.sh
 	sh claude/sandbox-report-test.sh
 	sh tests/agents-test.sh
+	sh tests/report-test.sh
+	python3 -ISB -m unittest discover -s tests/report
 	sh tests/statusline-test.sh
 	sh tests/codex-hooks-merge-test.sh
 	sh tests/codex-policy-test.sh
