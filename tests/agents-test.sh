@@ -87,6 +87,11 @@ done
 echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"~/.local/bin/git-worktree-sweep --hook","timeout":5}]},{"hooks":[{"type":"command","command":"other"}]}]}}' |
 	sh home/dot_claude/modify_private_settings.json |
 	jq -e '[.hooks.SessionStart[].hooks[].command]==["other"]' >/dev/null
+# The plain-commands hook is added once, next to the user's own hooks, and a second run changes nothing.
+hook='{"matcher":"Bash","hooks":[{"type":"command","command":"python3 -I -B ~/.claude/hooks/plain-commands.py","timeout":5}]}'
+echo '{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"mine"}]}]}}' |
+	sh home/dot_claude/modify_private_settings.json | sh home/dot_claude/modify_private_settings.json |
+	jq -e --argjson hook "$hook" '.hooks.PreToolUse == [{"matcher":"Edit","hooks":[{"type":"command","command":"mine"}]}, $hook]' >/dev/null
 printf ' \t\n' | sh home/dot_claude/modify_private_settings.json | jq -es 'length == 1 and .[0].sandbox.enabled' >/dev/null
 if echo '{} {}' | sh home/dot_claude/modify_private_settings.json >/dev/null 2>&1; then exit 1; fi
 mv "$tmp/.claude" "$tmp/shared"

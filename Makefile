@@ -42,6 +42,7 @@ lint: eval ## lint scripts, workflows and the Claude policy (what CI runs)
 	sh tests/agents-test.sh
 	sh tests/report-test.sh
 	python3 -ISB -m unittest discover -s tests/report
+	python3 -ISB -m unittest discover -s tests/plain_commands
 	sh tests/statusline-test.sh
 	sh tests/codex-hooks-merge-test.sh
 	sh tests/codex-policy-test.sh

@@ -138,7 +138,9 @@ For Antigravity, use `rex skill show` in Rex. See the [Rex skill guide](https://
 - [Claude Code](home/dot_claude/modify_private_settings.json) requests Auto mode and
   enables the sandbox. Review excluded commands carefully. Git network operations,
   GitHub, cloud and container tools can run outside the sandbox with your credentials.
-  The merge preserves local additions. Review your own allowed hosts and hooks.
+  They leave it only as a plain command: a [hook](home/dot_claude/hooks/executable_plain-commands.py)
+  refuses one wrapped in `cd … &&`, a pipe or a redirection, which would fail as if logged out,
+  and says how to run it. The merge preserves local additions. Review your own allowed hosts and hooks.
 - [Antigravity](home/dot_gemini/antigravity-cli/modify_private_settings.json) enables
   the terminal sandbox and keeps an existing strict permission preference. Auto mode
   can read outside the repository. In Antigravity's own folder it denies conversations,
