@@ -33,8 +33,8 @@ secrets='[
 #   sites, telemetry or analytics endpoints), since a sandboxed command could send data there;
 # - not here: work or private hosts (a project's .claude/settings.json or this machine's
 #   ~/.claude/settings.json) and hosts needed now and then (auto mode approves those per command).
-# permissions.deny also blocks merges, admin overrides and commands that discard uncommitted or
-# stashed work. Rules cannot make exceptions, so `git restore --staged` is denied too: unstage
+# permissions.deny also blocks admin overrides (`--admin` skips the branch's rules) and commands that
+# discard uncommitted or stashed work. An ordinary merge is allowed: GitHub's own branch rules decide it. Rules cannot make exceptions, so `git restore --staged` is denied too: unstage
 # with `git reset -- <path>`. Branch names never start with a dot, so `git checkout .*` only
 # matches paths.
 policy='{
@@ -110,7 +110,7 @@ policy='{
 
   "permissions": {
     "defaultMode": "auto",
-    "allow": ["Bash(git *)"],
+    "allow": ["Bash(git *)", "Bash(gh *)"],
     "deny": [
       "Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.*.local)",
       "Read(//**/.env.production)", "Read(//**/*service-account*.json)",
@@ -121,7 +121,7 @@ policy='{
       "Bash(gh gist *)", "Bash(gh ssh-key *)", "Bash(gh gpg-key *)", "Bash(gh auth token*)",
       "Bash(gh alias set *)", "Bash(gh extension install *)",
       "Bash(tailscale *)", "Bash(*Tailscale.app*)",
-      "Bash(gh pr merge *)", "Bash(gh api *merge*)", "Bash(gh * --admin*)",
+      "Bash(gh * --admin*)",
       "Bash(git * --hard*)", "Bash(git clean *)", "Bash(git checkout -- *)", "Bash(git checkout .*)",
       "Bash(git checkout * -- *)", "Bash(git restore *)", "Bash(git stash drop *)",
       "Bash(git stash clear*)"
@@ -140,8 +140,7 @@ policy='{
       "Bash(helm rollback*)", "Bash(helm plugin *)",
       "Bash(gcloud secrets *)", "Bash(gcloud auth print-*)", "Bash(gcloud storage cp*)",
       "Bash(gcloud compute ssh*)",
-      "Bash(gh api *-f*)", "Bash(gh api *-F*)", "Bash(gh api *--raw-field*)",
-      "Bash(gh api *-X*)", "Bash(gh api *-X *)", "Bash(gh api *--method *)", "Bash(gh api *--input*)",
+      "Bash(gh api *-X DELETE*)", "Bash(gh api *--method DELETE*)",
       "Bash(gh secret *)", "Bash(gh repo create*)", "Bash(gh release upload*)",
       "Bash(container run *-v *)", "Bash(container run *--volume*)", "Bash(container run *--mount*)",
       "Bash(docker run *-v *)", "Bash(docker run *--volume*)", "Bash(docker run *--mount*)",
