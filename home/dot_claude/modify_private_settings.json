@@ -197,9 +197,9 @@ printf '%s' "$input" | "$jq" -es --argjson policy "$policy" --argjson secrets "$
     # credential path or a folder that holds some, the whole home or disk, or the Docker socket.
     | .permissions.ask += [("run", "create") as $c
         | ($secrets[] | "Bash(docker \($c) *\(ltrimstr("~") | rtrimstr("/"))*)"),
-          (("~", "$HOME", "${HOME}", $home, "/Users", "/.config", "/.codex", "/Library", "/Application Support")
+          (("~", "$HOME", "${HOME}", $home, "/.config", "/.codex", "/Library", "/Application Support")
             as $dir | (":/", "/:/", "\":/", ",", " ") | "Bash(docker \($c) *\($dir)\(.)*)"),
-          (" /:/", "-v/:/", "=/:/", "=/,", "=/ ") as $root | "Bash(docker \($c) *\($root)*)",
+          (" /:/", "-v/:/", "=/:/", "=/,", "=/ ", "/Users:/", "/Users,", "/Users ") as $root | "Bash(docker \($c) *\($root)*)",
           "Bash(docker \($c) *docker.sock*)"]) as $full
   | if .hooks.SessionStart then
       .hooks.SessionStart -= [{"hooks":[{"type":"command","command":"~/.local/bin/git-worktree-sweep --hook","timeout":5}]}]
