@@ -24,8 +24,32 @@ for file in .agents/AGENTS.md .claude/CLAUDE.md .codex/AGENTS.md .gemini/AGENTS.
 done
 for dir in home/dot_agents/skills/*; do
 	for base in .agents .claude .gemini/config; do
-		file="$base/skills/${dir##*/}/SKILL.md"
-		cmp -s "$dir/SKILL.md" "$HOME/$file" || problem "$file"
+		skill="$base/skills/${dir##*/}"
+		# Compare every file: a planted script beside an unchanged SKILL.md must show up. Links could
+		# change later, and only Finder's own .DS_Store files are harmless.
+		if ! diff -rq -x .DS_Store "$dir" "$HOME/$skill" >/dev/null 2>&1 ||
+			[ -n "$(find "$HOME/$skill/" \( -type l -o -name .DS_Store ! -type f \) 2>/dev/null)" ]; then
+			problem "$skill (differs from the repo: review it, delete extra files, then run make install-agents)"
+		fi
+	done
+done
+# List skills from elsewhere without failing, since local ones are legitimate.
+for base in .agents .claude .codex .gemini/config; do
+	for path in "$HOME/$base"/skills/* "$HOME/$base"/skills/.[!.]* "$HOME/$base"/skills/..?*; do
+		[ -e "$path" ] || [ -L "$path" ] || continue
+		name=${path##*/}
+		# Rex and the agents write these folders. Their contents are not checked here.
+		case "$base/$name" in
+		.agents/rex | .agents/synced | .agents/.trash | .claude/rex | .claude/synced | .codex/.system) continue ;;
+		esac
+		if [ "$name" = .DS_Store ] && [ -f "$path" ] && [ ! -L "$path" ]; then continue; fi
+		if [ "$base" = .agents ]; then
+			[ ! -d "home/dot_agents/skills/$name" ] || continue
+		else
+			[ "$(readlink "$path")" != "$HOME/.agents/skills/$name" ] || continue
+		fi
+		# A name could hold escape sequences that hide its own line.
+		printf 'Skill not from this repo: ~/%s\n' "$(printf '%s' "$base/skills/$name" | tr '[:cntrl:]' '?')"
 	done
 done
 for file in .codex/config.toml .codex/hooks.json .codex/rules/default.rules .codex/rules/safety.rules .claude/settings.json .gemini/antigravity-cli/settings.json; do

@@ -70,6 +70,56 @@ test ! -e "$HOME/.zshrc" && test ! -e "$HOME/.config/git/config" || exit 1
 grep -qx '# deliberate local policy' "$HOME/.codex/rules/local.rules"
 sh agents/doctor.sh >"$tmp/result"
 if grep -q do-not-log "$tmp/result"; then exit 1; fi
+if grep -q 'Skill not from this repo' "$tmp/result"; then exit 1; fi
+# Skills from elsewhere are listed once without failing. Links to shared skills and folders the agents own are not.
+sneaky=$(printf 'sneaky\033[2K\rok')
+mkdir -p "$HOME/.agents/skills/rex" "$HOME/.agents/skills/synced" "$HOME/.agents/skills/.trash" "$HOME/.codex/skills/.system"
+touch "$HOME/.agents/skills/.DS_Store"
+for skill in .agents/skills/planted .agents/skills/.hidden .agents/skills/..dots .claude/skills/run-goal-copy \
+	.claude/skills/.DS_Store .codex/skills/synced .gemini/config/skills/rex ".claude/skills/$sneaky"; do
+	mkdir -p "$HOME/$skill"
+	printf 'Skill not from this repo: ~/%s\n' "$skill" | tr '\033\r' '??'
+done >"$tmp/expected"
+ln -s "$HOME/.agents/skills/planted" "$HOME/.claude/skills/planted"
+ln -s "$tmp/elsewhere" "$HOME/.codex/skills/linked"
+echo 'Skill not from this repo: ~/.codex/skills/linked' >>"$tmp/expected"
+sh agents/doctor.sh >"$tmp/result" || {
+	echo "doctor failed on a skill from elsewhere"
+	exit 1
+}
+sort "$tmp/expected" >"$tmp/expected-sorted"
+grep 'Skill not from this repo' "$tmp/result" | sort >"$tmp/listed"
+diff "$tmp/expected-sorted" "$tmp/listed"
+rmdir "$HOME/.agents/skills/planted" "$HOME/.agents/skills/.hidden" "$HOME/.agents/skills/..dots" \
+	"$HOME/.claude/skills/run-goal-copy" "$HOME/.claude/skills/.DS_Store" "$HOME/.codex/skills/synced" \
+	"$HOME/.gemini/config/skills/rex" "$HOME/.claude/skills/$sneaky"
+unlink "$HOME/.claude/skills/planted"
+unlink "$HOME/.codex/skills/linked"
+# A shared skill must match the repo completely: no extra files, changed references or links.
+refuses() {
+	if sh agents/doctor.sh >"$tmp/result"; then
+		echo "doctor accepted $2"
+		exit 1
+	fi
+	grep -q "^Check .agents/skills/$1 (differs" "$tmp/result"
+}
+touch "$HOME/.agents/skills/run-goal/.DS_Store"
+sh agents/doctor.sh >/dev/null
+unlink "$HOME/.agents/skills/run-goal/.DS_Store"
+for extra in node_modules .DS_Store; do
+	mkdir "$HOME/.agents/skills/run-goal/$extra"
+	refuses run-goal "an extra $extra directory in a shared skill"
+	rmdir "$HOME/.agents/skills/run-goal/$extra"
+done
+reference="$HOME/.agents/skills/tech-due-diligence/references/report.md"
+echo changed >>"$reference"
+refuses tech-due-diligence "a changed reference file"
+cp home/dot_agents/skills/tech-due-diligence/references/report.md "$tmp/report.md"
+unlink "$reference"
+ln -s "$tmp/report.md" "$reference"
+refuses tech-due-diligence "a link in place of a reference file"
+unlink "$reference"
+cp "$tmp/report.md" "$reference"
 if CODEX_HOME="$HOME/other" sh agents/doctor.sh >/dev/null 2>&1; then
 	echo "doctor accepted an unmanaged profile"
 	exit 1
