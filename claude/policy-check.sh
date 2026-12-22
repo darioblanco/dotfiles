@@ -5,7 +5,8 @@
 #   claude/policy-check.sh --update  rewrite the baseline from the current policy
 set -eu
 cd "$(dirname "$0")/.."
-current=$(echo '{}' | sh home/dot_claude/modify_private_settings.json | jq -eS '{
+# A fixed home keeps this machine's path out of the baseline.
+current=$(echo '{}' | HOME=/home/example sh home/dot_claude/modify_private_settings.json | jq -eS '{
   sandbox_enabled: .sandbox.enabled,
   login: .forceLoginMethod,
   denyRead: (.sandbox.filesystem.denyRead | sort),

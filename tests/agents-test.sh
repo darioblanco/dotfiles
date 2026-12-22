@@ -36,28 +36,34 @@ mkdir -p "$HOME/.claude" "$HOME/.gemini/antigravity-cli"
 for file in "$HOME/.claude/settings.json" "$HOME/.gemini/antigravity-cli/settings.json"; do
 	echo '{"permissions":{"allow":["private-example"],"ask":["private-review"],"deny":["private-denial"]}}' >"$file"
 done
+# Rules an earlier version installed: applying takes them out, or they would keep prompting.
+retired='["Bash(gh api *-f*)","Bash(gh api *-X*)","Bash(gh secret *)","Bash(docker run *-v *)","Bash(git push *--force*)"]'
+jq --argjson old "$retired" '.permissions.ask += $old | .permissions.deny += ["Bash(gh pr merge *)", "Bash(gh * --admin*)"]' \
+	"$HOME/.claude/settings.json" >"$tmp/seed"
+mv "$tmp/seed" "$HOME/.claude/settings.json"
 sh agents/install.sh
+cp "$HOME/.claude/settings.json" "$tmp/first"
 sh agents/install.sh
+cmp "$tmp/first" "$HOME/.claude/settings.json"
 for file in "$HOME/.claude/settings.json" "$HOME/.gemini/antigravity-cli/settings.json"; do
 	test "$(stat -f %Lp "$file")" = 600
 	jq -e '.permissions | (.allow | index("private-example")) and (.ask | index("private-review")) and (.deny | index("private-denial"))' "$file" >/dev/null
 done
-# Irreversible Git and GitHub actions stay denied, once each, after a second install.
+# Commands that discard work stay denied, once each, after a second install.
 jq -e '.permissions.deny as $d | all(
-  "Bash(gh pr merge *)", "Bash(gh api *merge*)", "Bash(gh * --admin*)",
   "Bash(git * --hard*)", "Bash(git clean *)", "Bash(git checkout -- *)", "Bash(git checkout .*)",
   "Bash(git checkout * -- *)", "Bash(git restore *)", "Bash(git stash drop *)", "Bash(git stash clear*)";
   . as $r | [$d[] | select(. == $r)] | length == 1)' "$HOME/.claude/settings.json" >/dev/null
-# Git runs without a prompt, git -C network commands keep the user's login, and force pushes still ask.
-jq -e '(.permissions.allow | map(select(. == "Bash(git *)")) | length == 1) and
-  (["git -C * fetch *", "git -C * pull *", "git -C * push *", "git -C * ls-remote *"] - .sandbox.excludedCommands == []) and
-  (["Bash(git push *--force*)", "Bash(git push * -f*)", "Bash(git push *+*)", "Bash(git push --delete*)"] - .permissions.ask == [])' \
+# Git and gh run without a prompt, and git -C network commands keep the user's login.
+jq -e '(.permissions.allow | map(select(. == "Bash(git *)" or . == "Bash(gh *)")) | length == 2) and
+  (["git -C * fetch *", "git -C * pull *", "git -C * push *", "git -C * ls-remote *"] - .sandbox.excludedCommands == [])' \
 	"$HOME/.claude/settings.json" >/dev/null
+python3 -ISB tests/claude-rules-test.py "$HOME/.claude/settings.json"
 CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude" sh agents/permissions.sh >"$tmp/report"
 if CODEX_HOME="$tmp/custom" sh agents/permissions.sh >/dev/null 2>&1; then exit 1; fi
 if CLAUDE_CONFIG_DIR="$tmp/custom" sh agents/permissions.sh >/dev/null 2>&1; then exit 1; fi
 grep -q 'Codex.*1 private' "$tmp/report"
-grep -q 'Claude.*2 allow' "$tmp/report"
+grep -q 'Claude.*3 allow' "$tmp/report"
 grep -q 'Antigravity.*1 allow' "$tmp/report"
 if grep -q 'private-example' "$tmp/report"; then exit 1; fi
 echo 'invalid-private-example' >"$HOME/.claude/settings.json.bad"
