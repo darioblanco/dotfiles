@@ -29,6 +29,9 @@ make doctor AGENT=codex
 
 Choose `AGENT=claude` or `AGENT=agy` for another CLI. Omitting `AGENT` checks all three.
 The doctor checks shared files, both Rex integrations and the selected login.
+It fails if a shared skill has extra or changed files, and lists skills that don't come
+from this repo. Remove any you don't recognize. It doesn't inspect the folders that Rex and
+the agents write themselves (`rex`, `synced`, `.system`, `.trash`).
 It makes no model request. Review the Rex hook in Codex with `/hooks` and restart
 existing agents so they load the changes.
 
