@@ -1,7 +1,8 @@
 #!/bin/sh
 # chezmoi modify script: merges this policy into ~/.claude/settings.json and keeps everything else
 # that Claude Code, plugins and Rex write there. Arrays are unioned in order, so local
-# additions survive and re-applying is a no-op.
+# additions survive and re-applying is a no-op. A rule dropped from the policy therefore stays on
+# machines that have it, and keeps prompting, until it is listed in `retired`.
 #
 # Goal: agents can run in auto mode without being able to read credentials or send data to
 # arbitrary hosts. See the "Security" section of the README for the reasoning.
@@ -33,10 +34,14 @@ secrets='[
 #   sites, telemetry or analytics endpoints), since a sandboxed command could send data there;
 # - not here: work or private hosts (a project's .claude/settings.json or this machine's
 #   ~/.claude/settings.json) and hosts needed now and then (auto mode approves those per command).
-# permissions.deny also blocks admin overrides (`--admin` skips the branch's rules) and commands that
-# discard uncommitted or stashed work. An ordinary merge is allowed: GitHub's own branch rules decide it. Rules cannot make exceptions, so `git restore --staged` is denied too: unstage
-# with `git reset -- <path>`. Branch names never start with a dot, so `git checkout .*` only
-# matches paths.
+# Deny beats ask, and ask beats allow, whatever a project allows. So ask rules stay narrow: only what
+# is hard to undo, exposes credentials or publishes. The rest of git and gh runs without a prompt, and
+# auto mode reviews docker. Mounts that expose credentials are added at the end.
+# permissions.deny blocks commands that discard uncommitted or stashed work. An ordinary merge is
+# allowed: GitHub's own branch rules decide it. `--admin` skips those rules, so it asks. Rules cannot
+# make exceptions, so `git restore --staged` is denied too: unstage with `git reset -- <path>`.
+# Branch names never start with a dot, so `git checkout .*` only matches paths. A plain force push
+# asks; `--force-with-lease` doesn't, as it refuses to overwrite commits this clone hasn't seen.
 policy='{
   "attribution": { "commit": "", "pr": "", "sessionUrl": false },
 
@@ -119,9 +124,10 @@ policy='{
       "Edit(~/.local/bin/**)", "Edit(~/.zshrc*)", "Edit(~/.zshenv)", "Edit(~/.zprofile)",
       "Edit(~/.config/git/**)",
       "Bash(gh gist *)", "Bash(gh ssh-key *)", "Bash(gh gpg-key *)", "Bash(gh auth token*)",
-      "Bash(gh alias set *)", "Bash(gh extension install *)",
+      "Bash(gh auth status -t*)", "Bash(gh auth status * -t*)", "Bash(gh auth status *--show-token*)", "Bash(gh auth git-credential*)",
+      "Bash(gh alias set *)", "Bash(gh alias import*)", "Bash(gh extension install *)",
+      "Bash(gh extensions install *)", "Bash(gh ext install *)",
       "Bash(tailscale *)", "Bash(*Tailscale.app*)",
-      "Bash(gh * --admin*)",
       "Bash(git * --hard*)", "Bash(git clean *)", "Bash(git checkout -- *)", "Bash(git checkout .*)",
       "Bash(git checkout * -- *)", "Bash(git restore *)", "Bash(git stash drop *)",
       "Bash(git stash clear*)"
@@ -140,24 +146,38 @@ policy='{
       "Bash(helm rollback*)", "Bash(helm plugin *)",
       "Bash(gcloud secrets *)", "Bash(gcloud auth print-*)", "Bash(gcloud storage cp*)",
       "Bash(gcloud compute ssh*)",
-      "Bash(gh api *-X DELETE*)", "Bash(gh api *--method DELETE*)",
-      "Bash(gh secret *)", "Bash(gh repo create*)", "Bash(gh release upload*)",
+      "Bash(gh * --admin*)", "Bash(gh config set*)",
+      "Bash(gh api *DELETE*)", "Bash(gh api graphql*mutation*delete*)", "Bash(gh api *secrets/*)",
+      "Bash(gh api *visibility=*)", "Bash(gh api *private=*)", "Bash(gh api *force=*)",
+      "Bash(gh secret set*)", "Bash(gh secret delete*)", "Bash(gh secret remove*)",
+      "Bash(gh repo create*)", "Bash(gh repo delete*)", "Bash(gh repo edit *--visibility*)",
+      "Bash(gh release create*)", "Bash(gh release new*)", "Bash(gh release delete*)", "Bash(gh release upload*)",
       "Bash(container run *-v *)", "Bash(container run *--volume*)", "Bash(container run *--mount*)",
-      "Bash(docker run *-v *)", "Bash(docker run *--volume*)", "Bash(docker run *--mount*)",
-      "Bash(docker create *-v *)", "Bash(docker create *--volume*)", "Bash(docker create *--mount*)",
       "Bash(docker cp *)", "Bash(docker push *)", "Bash(docker login*)", "Bash(colima start *--mount*)",
       "Bash(pnpm publish*)", "Bash(npm publish*)",
       "Bash(op *)",
       "Bash(git * --upload-pack*)", "Bash(git * --receive-pack*)", "Bash(git *protocol.*allow*)",
-      "Bash(git push --delete*)",
-      "Bash(git push *--force*)", "Bash(git push * -f*)", "Bash(git push *+*)"
+      "Bash(git push *--delete*)",
+      "Bash(git push *--force)", "Bash(git push *--force *)", "Bash(git push -f*)", "Bash(git push * -f*)", "Bash(git push *+*)"
     ]
   }
 }'
 
+# Rules earlier versions installed and this one dropped or narrowed. Applying removes them.
+retired='[
+  "Bash(gh pr merge *)", "Bash(gh api *merge*)", "Bash(gh * --admin*)",
+  "Bash(gh api *-f*)", "Bash(gh api *-F*)", "Bash(gh api *--raw-field*)", "Bash(gh api *--input*)",
+  "Bash(gh api *-X*)", "Bash(gh api *-X *)", "Bash(gh api *--method *)",
+  "Bash(gh api *-X DELETE*)", "Bash(gh api *--method DELETE*)", "Bash(gh secret *)",
+  "Bash(docker run *-v *)", "Bash(docker run *--volume*)", "Bash(docker run *--mount*)",
+  "Bash(docker create *-v *)", "Bash(docker create *--volume*)", "Bash(docker create *--mount*)",
+  "Bash(git push *--force*)", "Bash(git push --delete*)"
+]'
+
 jq=$(command -v jq || echo /opt/homebrew/bin/jq)
 # shellcheck disable=SC2016 # jq string interpolation, not shell
-printf '%s' "$input" | "$jq" -es --argjson policy "$policy" --argjson secrets "$secrets" --arg uid "$uid" '
+printf '%s' "$input" | "$jq" -es --argjson policy "$policy" --argjson secrets "$secrets" --argjson retired "$retired" \
+	--arg uid "$uid" --arg home "$HOME" '
   def merge($b):
     if (type == "object") and ($b | type == "object") then
       reduce ($b | keys_unsorted[]) as $k (.; .[$k] = (.[$k] | merge($b[$k])))
@@ -172,9 +192,19 @@ printf '%s' "$input" | "$jq" -es --argjson policy "$policy" --argjson secrets "$
     | .sandbox.filesystem.allowWrite += ["/private/tmp/pnpm-store-operation-locks-\($uid)",
         "/private/tmp/pnpm-dir-locks-\($uid)"]
     | .permissions.deny = [$secrets[] | if endswith("/") then "Read(\(.)**)" else "Read(\(.))" end]
-        + .permissions.deny) as $full
+        + .permissions.deny
+    # Containers run outside the sandbox and can mount the home folder, so ask before one gets a
+    # credential path or a folder that holds some, the whole home or disk, or the Docker socket.
+    | .permissions.ask += [("run", "create") as $c
+        | ($secrets[] | "Bash(docker \($c) *\(ltrimstr("~") | rtrimstr("/"))*)"),
+          (("~", "$HOME", "${HOME}", $home, "/Users", "/.config", "/.codex", "/Library", "/Application Support")
+            as $dir | (":/", "/:/", "\":/", ",", " ") | "Bash(docker \($c) *\($dir)\(.)*)"),
+          (" /:/", "-v/:/", "=/:/", "=/,", "=/ ") as $root | "Bash(docker \($c) *\($root)*)",
+          "Bash(docker \($c) *docker.sock*)"]) as $full
   | if .hooks.SessionStart then
       .hooks.SessionStart -= [{"hooks":[{"type":"command","command":"~/.local/bin/git-worktree-sweep --hook","timeout":5}]}]
     else . end
+  | if .permissions.ask then .permissions.ask -= ($retired - $full.permissions.ask) else . end
+  | if .permissions.deny then .permissions.deny -= ($retired - $full.permissions.deny) else . end
   | merge($full)
   | .sandbox.credentials.envVars |= (reduce (. + $full.sandbox.credentials.envVars)[] as $e ({}; .[$e.name] = $e) | [.[]])'

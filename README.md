@@ -140,13 +140,18 @@ For Antigravity, use `rex skill show` in Rex. See the [Rex skill guide](https://
   rules and integrations separately. An explicit local rule can still grant broad access.
 - [Claude Code](home/dot_claude/modify_private_settings.json) requests Auto mode and
   enables the sandbox. Git and GitHub CLI commands run without a prompt (`Bash(git *)`,
-  `Bash(gh *)`), except force pushes, branch deletion and `gh api` deletes, which ask, and
-  admin overrides and commands that discard work, which are denied. An ordinary merge is
-  allowed: the branch's own rules on GitHub decide whether it goes through. Review excluded commands carefully. Git network operations,
+  `Bash(gh *)`). It asks before a plain force push, an `--admin` merge, a release, and
+  changes that delete, publish or touch secrets, and denies commands that discard work. An ordinary
+  merge is allowed: the branch's own rules on GitHub decide whether it goes through. Docker
+  asks before `push`, `cp`, `login` and mounts of credentials, the home folder, the disk
+  or the Docker socket.
+  These rules match the command's text, so they catch accidents and not every spelling.
+  Review excluded commands carefully. Git network operations,
   GitHub, cloud and container tools can run outside the sandbox with your credentials.
   They leave it only as a plain command: a [hook](home/dot_claude/hooks/executable_plain-commands.py)
   refuses one wrapped in `cd … &&`, a pipe or a redirection, which would fail as if logged out,
-  and says how to run it. The merge preserves local additions. Review your own allowed hosts and hooks.
+  and says how to run it. The merge preserves local additions
+  and removes the rules listed as `retired`. Review your own allowed hosts and hooks.
 - [Antigravity](home/dot_gemini/antigravity-cli/modify_private_settings.json) enables
   the terminal sandbox and keeps an existing strict permission preference. Auto mode
   can read outside the repository. In Antigravity's own folder it denies conversations,
