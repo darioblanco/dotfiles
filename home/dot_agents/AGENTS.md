@@ -48,3 +48,8 @@ Follow the repository's rules, toolchain and checks. Keep work focused on the re
 - Publish only within the authorized goal. Recheck CI and required reviews on the exact commit
   before merging. Merges and deployments require explicit authorization.
 - Lead with the outcome. Use short sentences, name remaining risks and say what was verified.
+- I often copy commands from Rex on a phone, where a wrapped line pastes as a line break. Break
+  any command you give me to run into lines under 45 characters, each ending in a backslash
+  except the last. Indent nothing and put no space after a backslash. Break only between
+  arguments, never inside quotes. Leave out flags the current directory already implies. If one
+  argument is longer than that, give it its own line. Give one command per code block.
