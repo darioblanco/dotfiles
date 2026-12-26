@@ -199,6 +199,25 @@ GitHub CLI. Only this option contacts GitHub. No model calls, scheduled uploads 
 runners are involved. Use `agent-report --disable` to detach the report hooks and erase
 measurements. Read [measurement and privacy limits](docs/agent-report.md) before enabling.
 
+### Optional worktree sweep
+
+Agents leave a worktree behind for each branch, and a squash merge hides from Git that its
+work has landed. `git-worktree-sweep` asks GitHub instead. It removes a worktree only when a pull
+request was merged or closed at its exact commit, or it is detached at a commit on the default
+branch. It keeps uncommitted changes, `.env` files, local databases and anything a running
+process uses, and it never deletes a branch. Installing leaves the nightly run off. Run it from
+a terminal outside any agent sandbox and read the dry run before enabling.
+
+```sh
+make install-sweep
+~/.local/bin/git-worktree-sweep --dry-run
+~/.local/bin/git-worktree-sweep --enable
+```
+
+It then sweeps `~/Code` at 03:00 and logs to `~/Library/Logs/git-worktree-sweep.log`. Lines marked
+`review` are clean worktrees whose work isn't known to be on GitHub; decide those yourself. After
+updating the checkout, run `make install-sweep` again. Use `--disable` to stop.
+
 ## Optional personal dotfiles
 
 Return to the root of the dotfiles clone. To manage shell, SSH and Git settings too,
