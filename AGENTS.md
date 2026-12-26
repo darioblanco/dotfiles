@@ -23,6 +23,8 @@ It is **public**. `CLAUDE.md` imports this file.
   permissions and conflicting files with an isolated home.
 - Run `make check`, `brew bundle check --no-upgrade --file=Brewfile` and a private-data
   check before committing. Preview optional dotfiles with `make diff`.
+- `make lint` runs `tests/git-worktree-sweep-test.sh`, which needs to see other processes. Run it
+  outside an agent sandbox.
 - Use Conventional Commits and a feature branch with a PR. Never force-push main.
 
 ## Public CI

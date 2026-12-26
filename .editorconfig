@@ -12,7 +12,7 @@ indent_size = 2
 indent_style = tab
 indent_size = 4
 
-[{home/dot_config/git/**,home/dot_local/bin/**,home/dot_claude/modify_*,home/dot_codex/modify_*}]
+[{home/dot_config/git/**,home/dot_local/bin/**,sweep/dot_local/bin/**,home/dot_claude/modify_*,home/dot_codex/modify_*}]
 indent_style = tab
 indent_size = 4
 

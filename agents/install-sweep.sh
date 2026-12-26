@@ -1,0 +1,25 @@
+#!/bin/sh
+# Use a separate source tree. Normal dotfile updates never install or replace the sweep.
+set -eu
+cd "$(dirname "$0")/.."
+source=sweep/dot_local/bin/executable_git-worktree-sweep
+target="$HOME/.local/bin/git-worktree-sweep"
+for path in .local .local/bin; do
+	if [ -L "$HOME/$path" ] || { [ -e "$HOME/$path" ] && [ ! -d "$HOME/$path" ]; }; then
+		echo "Resolve conflicting directories before installing the sweep." >&2
+		exit 1
+	fi
+done
+if [ -L "$target" ] || { [ -e "$target" ] && [ ! -f "$target" ]; }; then
+	echo "Resolve the conflict at $target before installing the sweep." >&2
+	exit 1
+fi
+if [ -e "$target" ] && ! cmp -s "$source" "$target"; then
+	prior=$(chezmoi state get --bucket=entryState --key="$target" 2>/dev/null | jq -r '.contentsSHA256')
+	if [ -z "$prior" ] || [ "$prior" != "$(shasum -a 256 "$target" | cut -d' ' -f1)" ]; then
+		echo "Reconcile local sweep edits before updating." >&2
+		exit 1
+	fi
+fi
+mkdir -p "$HOME/.local/bin"
+chezmoi apply --no-tty --source "$PWD/sweep" "$target"
