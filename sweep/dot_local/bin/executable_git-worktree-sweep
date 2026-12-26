@@ -7,6 +7,8 @@
 #   way;
 # - its ignored files are only ones that rebuild (node_modules, build output, caches), so an
 #   .env, a local database or another worktree inside it keeps it;
+# - no tracked file differs behind a skip-worktree or assume-unchanged flag;
+# - it has no submodules, and its history holds no commit that would be lost with it;
 # - no running process works inside it (its working directory, or a path on its command line);
 # - it isn't locked, or its lock is Claude Code's and names a process that no longer runs;
 # - it is on a branch whose pull request was merged or closed at exactly the commit it holds,
@@ -111,6 +113,11 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ $# -gt 0 ] || set -- "$HOME/Code"
+for path in "$@"; do
+	[ -d "$path" ] && continue
+	echo "git-worktree-sweep: no folder at $path" >&2
+	exit 66
+done
 
 # Whether a worktree is in use, and whether an agent's lock is stale, both need to see every
 # process. A sandbox hides them, and then every check would wrongly pass: stop instead.
@@ -139,7 +146,7 @@ repositories() {
 		if common=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
 			printf '%s\n' "$common"
 		else
-			find "$path" -maxdepth 4 \( -name node_modules -o -name .worktrees \) -prune -o \
+			find -H "$path" -maxdepth 4 \( -name node_modules -o -name .worktrees \) -prune -o \
 				-type d -name .git -print 2>/dev/null
 		fi
 	done | sort -u | while IFS= read -r common; do
@@ -153,17 +160,31 @@ repositories() {
 look_at_processes() {
 	running=$(
 		LC_ALL=en_US.UTF-8 lsof -w -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'
-		ps -axww -o command= 2>/dev/null
+		# Leave out this sweep and what it started: its own arguments may name a worktree.
+		ps -axww -o pid=,ppid=,command= 2>/dev/null | awk -v self=$$ '
+			{ pid[NR] = $1; parent[$1] = $2; sub(/^ *[0-9]+ +[0-9]+ /, ""); line[NR] = $0 }
+			END {
+				for (i = 1; i <= NR; i++) {
+					for (p = pid[i]; p != self && p > 1 && (p in parent); p = parent[p]);
+					if (p != self) print line[i]
+				}
+			}'
 	)
 }
 
-# Whether one of them works in the folder $1 (resolved), or names a path in it (a dev server, an
-# editor opened on the folder).
+# Whether one of them works in the folder $1, or names it or a path in it (a dev server, an editor
+# opened on the folder). Any character that a longer folder name is unlikely to go on with ends it.
 in_use() {
 	printf '%s\n' "$running" | P=$1 awk '
-		$0 == ENVIRON["P"] { f = 1 }
-		{ i = index($0, ENVIRON["P"]); if (i && substr($0, i + length(ENVIRON["P"]), 1) ~ /^(\/|[[:space:]]|$)/) f = 1 }
-		END { exit !f }'
+		BEGIN { path = ENVIRON["P"]; size = length(path) }
+		{
+			rest = $0
+			while (i = index(rest, path)) {
+				rest = substr(rest, i + size)
+				if (rest !~ /^[A-Za-z0-9._-]/) { found = 1; exit }
+			}
+		}
+		END { exit !found }'
 }
 
 # Claude Code locks the worktrees it makes with "claude agent <name> (pid <n> start ...)". Such a
@@ -196,47 +217,55 @@ rebuilds() {
 	return 1
 }
 
+# Whether the name of path $1 is one that never rebuilds: a clone, an env file or a local database.
+precious() {
+	case ${1##*/} in .git | .env | .env.* | *.db | *.sqlite | *.sqlite3) return 0 ;; esac
+	return 1
+}
+
 # The first ignored file in worktree $1 that doesn't rebuild, if any. A folder git reports as
 # ignored is judged by the files in it, up to 2000 of them; past that, it is kept.
 unrebuildable() {
-	git -C "$1" status --porcelain --ignored=matching --untracked-files=normal 2>/dev/null |
-		sed -n 's/^!! //p' | while IFS= read -r ignored; do
-		if rebuilds "$ignored"; then
-			case $ignored in
-			*/) ;;
-			*) continue ;;
-			esac
-			# Package folders are only ever installed; anything else could also hold a clone, an
-			# env file or a local database.
-			case ${ignored%/} in
-			node_modules | */node_modules | .venv | */.venv | Pods | */Pods | .gradle | */.gradle | \
-				.terraform | */.terraform | .dart_tool | */.dart_tool) continue ;;
-			esac
-			found=$(cd "$1" && find "$ignored" \( -name .git -o -name '.env' -o -name '.env.*' -o \
-				-name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) -print 2>/dev/null | head -n 1)
-			if [ -n "$found" ]; then
-				printf '%s\n' "$found"
-				break
-			fi
-			continue
-		fi
+	# With -z git doesn't quote paths.
+	git -C "$1" status --porcelain -z --ignored=matching --untracked-files=normal 2>/dev/null |
+		tr '\0' '\n' | sed -n 's/^!! //p' | while IFS= read -r ignored; do
+		found=
 		case $ignored in
+		# Package folders are only ever installed.
+		node_modules/ | */node_modules/ | .venv/ | */.venv/ | Pods/ | */Pods/ | .gradle/ | */.gradle/ | \
+			.terraform/ | */.terraform/ | .dart_tool/ | */.dart_tool/) ;;
 		*/)
-			found=$(cd "$1" && find "$ignored" -type f 2>/dev/null | head -n 2001 | {
-				n=0
-				while IFS= read -r file; do
-					n=$((n + 1))
-					if [ $n -gt 2000 ] || ! rebuilds "$file"; then
-						printf '%s\n' "$file"
-						break
-					fi
-				done
-			})
+			found=$(cd "$1" && find "./$ignored" \( -name .git -o -name '.env' -o -name '.env.*' -o \
+				-name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) -print 2>/dev/null | head -n 1)
+			if [ -z "$found" ] && ! rebuilds "$ignored"; then
+				found=$(cd "$1" && find "./$ignored" -type f 2>/dev/null | head -n 2001 | {
+					n=0
+					while IFS= read -r file; do
+						n=$((n + 1))
+						if [ $n -gt 2000 ] || ! rebuilds "$file"; then
+							printf '%s\n' "$file"
+							break
+						fi
+					done
+				})
+			fi
 			;;
-		*) found=$ignored ;;
+		*) if precious "$ignored" || ! rebuilds "$ignored"; then found=$ignored; fi ;;
 		esac
 		if [ -n "$found" ]; then
-			printf '%s\n' "$found"
+			printf '%s\n' "${found#./}"
+			break
+		fi
+	done
+}
+
+# The first tracked file in worktree $1 that differs from the index although git was told not to
+# look (skip-worktree or assume-unchanged), if any.
+hidden_change() {
+	git -C "$1" ls-files -v -z 2>/dev/null | tr '\0' '\n' | sed -n 's/^[Sa-z] //p' | while IFS= read -r file; do
+		[ -e "$1/$file" ] || continue
+		if [ "$(git -C "$1" hash-object -- "$file" 2>/dev/null)" != "$(git -C "$1" rev-parse -q --verify ":0:$file")" ]; then
+			printf '%s\n' "$file"
 			break
 		fi
 	done
@@ -259,22 +288,53 @@ busy() {
 		echo "uncommitted changes"
 		return
 	fi
+	hidden=$(hidden_change "$1")
+	if [ -n "$hidden" ]; then
+		echo "changes that git was told to ignore ($hidden)"
+		return
+	fi
 	ignored=$(unrebuildable "$1")
 	[ -z "$ignored" ] || echo "ignored files that may not rebuild ($ignored)"
+}
+
+# Why a person has to decide about worktree $1, or nothing.
+undecided() {
+	gitdir=$(git -C "$1" rev-parse --absolute-git-dir)
+	if [ -d "$gitdir/modules" ] || git -C "$1" ls-files -s | grep -q '^160000 '; then
+		echo "it has submodules, which git won't remove"
+		return
+	fi
+	# Its HEAD reflog goes with it. Branches keep their own, so what those hold isn't lost.
+	lost=$({
+		git -C "$1" log -g --format=%H HEAD --
+		git -C "$1" log -g --branches --format=^%H --
+	} 2>/dev/null | git -C "$1" rev-list -n 1 --ignore-missing --stdin --not --branches --remotes --tags 2>/dev/null) ||
+		lost="unknown"
+	[ -z "$lost" ] || echo "only its history has commit $lost"
 }
 
 # Why the record of worktree $1 in repository $2, whose folder is gone, must stay, or nothing.
 # $3 is its commit and $4 its branch.
 may_return() {
-	if [ ! -d "$(dirname "$1")" ]; then
+	if ! parent=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P); then
 		echo "its parent folder is missing too"
 		return
 	fi
+	known=false
 	for record in "$2"/.git/worktrees/*/gitdir; do
-		[ "$(cat "$record" 2>/dev/null)" = "$1/.git" ] || continue
+		IFS= read -r folder 2>/dev/null <"$record" || continue
+		folder=${folder%/.git}
+		case $folder in
+		/*) ;;
+		# With worktree.useRelativePaths, it is relative to the record.
+		*) folder=$(cd "${record%/gitdir}/$(dirname "$folder")" 2>/dev/null && pwd -P)/${folder##*/} ;;
+		esac
+		[ "$folder" = "$1" ] || [ "$folder" = "$parent/${1##*/}" ] || continue
+		known=true
 		[ -n "$(find "$record" -mtime +1 2>/dev/null)" ] || echo "git used it in the last two days"
 		break
 	done
+	$known || echo "its record can't be found"
 	[ "$4" != "-" ] || [ -n "$(git -C "$2" for-each-ref --contains "$3" --count=1 refs/heads refs/remotes 2>/dev/null)" ] ||
 		echo "it holds a commit that no branch has"
 }
@@ -302,8 +362,11 @@ sweep() {
 		say "skipped $1: another sweep is running"
 		return
 	fi
-	sweep_repo "$1"
-	rmdir "$lock_dir"
+	(
+		trap 'rmdir "$lock_dir"' EXIT
+		trap 'exit 130' HUP INT TERM
+		sweep_repo "$1"
+	)
 }
 
 sweep_repo() {
@@ -322,6 +385,7 @@ sweep_repo() {
 	default=$(git -C "$repo" rev-parse -q --verify refs/remotes/origin/HEAD)
 	paths=$(printf '%s\n' "$worktrees" | cut -f1)
 	tab=$(printf '\t')
+	gh_failed=false
 	look_at_processes
 	printf '%s\n' "$worktrees" | while IFS=$tab read -r path head branch lock; do
 		if [ ! -e "$path" ]; then
@@ -353,7 +417,7 @@ sweep_repo() {
 			say "kept $path: another worktree is inside it"
 			continue
 		fi
-		if in_use "$real"; then
+		if in_use "$real" || in_use "$path"; then
 			say "kept $path: a running process is inside it"
 			continue
 		fi
@@ -363,9 +427,11 @@ sweep_repo() {
 			continue
 		fi
 		if [ "$branch" != "-" ]; then
+			$gh_failed && continue
 			if ! state=$(pull_request "$branch" "$head"); then
-				say "skipped the rest of $repo: gh can't list its pull requests"
-				break
+				say "skipped the branches of $repo: gh can't list its pull requests"
+				gh_failed=true
+				continue
 			fi
 			case $state in
 			open)
@@ -387,6 +453,11 @@ sweep_repo() {
 			say "review $path: detached at a commit not on the default branch"
 			continue
 		fi
+		decide=$(undecided "$path")
+		if [ -n "$decide" ]; then
+			say "review $path: $decide"
+			continue
+		fi
 		if $dry_run; then
 			say "would remove $path ($why)"
 			continue
@@ -394,8 +465,14 @@ sweep_repo() {
 		# The checks above took time: check again what could have changed meanwhile.
 		look_at_processes
 		if [ "$(git -C "$path" rev-parse HEAD 2>/dev/null)" != "$head" ] || in_use "$real" ||
-			[ -n "$(busy "$path")" ]; then
+			in_use "$path" || [ -n "$(busy "$path")" ] || [ -n "$(undecided "$path")" ]; then
 			say "kept $path: it changed during the sweep"
+			continue
+		fi
+		# When git can't delete every file it still drops the record, and no sweep would find the rest.
+		fixed=$(find "$path" -type d \( ! -user "$(id -u)" -o ! -perm -u+wx \) -print 2>/dev/null | head -n 1)
+		if [ -n "$fixed" ]; then
+			say "failed $path: no permission to delete what is in $fixed"
 			continue
 		fi
 		$unlock && git -C "$repo" worktree unlock "$path"
@@ -403,7 +480,7 @@ sweep_repo() {
 			say "removed $path ($why)"
 		else
 			$unlock && [ -d "$path" ] && git -C "$repo" worktree lock --reason "$lock" "$path" 2>/dev/null
-			say "failed $path: git couldn't remove it: $error"
+			say "failed $path: git couldn't remove it, check what is left of the folder: $error"
 		fi
 	done
 }

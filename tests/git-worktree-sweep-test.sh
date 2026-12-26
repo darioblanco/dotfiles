@@ -9,8 +9,9 @@ tmp=$(mktemp -d)
 tmp=$(cd "$tmp" && pwd -P)
 inuse_pid=
 named_pid=
+mount_pid=
 cleanup() {
-	for pid in $inuse_pid $named_pid; do
+	for pid in $inuse_pid $named_pid $mount_pid; do
 		{ kill "$pid" && wait "$pid"; } 2>/dev/null || true
 	done
 	chmod -R u+w "$tmp" 2>/dev/null || true
@@ -28,6 +29,7 @@ export XDG_CACHE_HOME="$tmp/cache"
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/gh" <<'EOF'
 #!/bin/sh
+[ -z "${FAKE_GH_HANG:-}" ] || exec sleep 100
 if [ -n "${FAKE_GH_FAIL:-}" ]; then
 	echo "gh: not logged in" >&2
 	exit 1
@@ -48,7 +50,7 @@ git -C "$repo" commit -q -m first
 git -C "$repo" push -q origin main
 git -C "$repo" remote set-head origin main
 # Ignored in every worktree: rebuildable folders and an env file.
-printf 'node_modules/\n.env\nbuild/\n.claude/\n.local/\n' >"$repo/.git/info/exclude"
+printf 'node_modules/\n.env\nbuild/\n.claude/\n.local/\ntmp/\n' >"$repo/.git/info/exclude"
 # Hiding untracked files must not hide them from the sweep.
 git -C "$repo" config status.showUntrackedFiles no
 
@@ -101,6 +103,40 @@ pr build-env "$(new_worktree build-env)" MERGED
 mkdir -p "$tmp/wt/build-env/build/config"
 echo SECRET=local >"$tmp/wt/build-env/build/config/.env"
 
+# So is one git reports file by file, as it also has tracked files; one whose path git would quote;
+# and one inside another ignored folder.
+pr build-tracked "$(new_worktree build-tracked)" MERGED
+mkdir "$tmp/wt/build-tracked/build"
+echo tracked >"$tmp/wt/build-tracked/build/tracked"
+git -C "$tmp/wt/build-tracked" add -f build/tracked
+git -C "$tmp/wt/build-tracked" commit -q -m tracked
+pr build-tracked "$(git -C "$tmp/wt/build-tracked" rev-parse HEAD)" MERGED
+echo SECRET=local >"$tmp/wt/build-tracked/build/.env"
+pr build-quoted "$(new_worktree build-quoted)" MERGED
+mkdir -p "$tmp/wt/build-quoted/my app/build"
+echo SECRET=local >"$tmp/wt/build-quoted/my app/build/.env"
+pr build-nested "$(new_worktree build-nested)" MERGED
+mkdir -p "$tmp/wt/build-nested/tmp/build"
+echo SECRET=local >"$tmp/wt/build-nested/tmp/build/.env"
+
+# A tracked file git was told not to look at: kept only if it differs.
+for name in flagged-changed flagged-same; do
+	pr "$name" "$(new_worktree "$name")" MERGED
+	git -C "$tmp/wt/$name" update-index --skip-worktree tracked.txt
+done
+echo local >"$tmp/wt/flagged-changed/tracked.txt"
+
+# Git won't remove a worktree with a submodule.
+new_worktree submodule >/dev/null
+git -C "$tmp/wt/submodule" -c protocol.file.allow=always submodule --quiet add "$tmp/origin.git" sub 2>/dev/null
+git -C "$tmp/wt/submodule" commit -q -m submodule
+pr submodule "$(git -C "$tmp/wt/submodule" rev-parse HEAD)" MERGED
+
+# An amended commit stays in the branch's own reflog, so it isn't lost.
+new_worktree amended >/dev/null
+git -C "$tmp/wt/amended" commit -q --amend --allow-empty -m "reworded"
+pr amended "$(git -C "$tmp/wt/amended" rev-parse HEAD)" MERGED
+
 # A worktree nested in an ignored, rebuildable folder of another: removing the outer one would
 # take the inner one's work with it.
 pr outer "$(new_worktree outer)" MERGED
@@ -115,6 +151,11 @@ inuse_pid=$!
 pr named "$(new_worktree named)" MERGED
 (cd / && exec perl -e 'sleep 100000' "$tmp/wt/named/server.js") >/dev/null 2>&1 &
 named_pid=$!
+# The same after a longer path that starts alike, and followed by something other than a slash.
+pr named-second "$(new_worktree named-second)" MERGED
+pr named-mount "$(new_worktree named-mount)" MERGED
+(cd / && exec perl -e 'sleep 100000' "$tmp/wt/named-second2/x $tmp/wt/named-second/server.js" "$tmp/wt/named-mount:/app") >/dev/null 2>&1 &
+mount_pid=$!
 # A worktree whose path is only the start of the one that process names: not in use.
 pr nam "$(new_worktree nam)" MERGED
 
@@ -129,12 +170,16 @@ pr own-lock "$(new_worktree own-lock)" MERGED
 git -C "$repo" worktree lock --reason "keep this one" "$tmp/wt/own-lock"
 
 # Detached worktrees: their .git file's time is when they were made.
-for name in detached-on-main detached-ahead detached-new rebasing; do
+for name in detached-on-main detached-ahead detached-new detached-lost rebasing; do
 	git -C "$repo" worktree add -q --detach "$tmp/wt/$name" main
 done
 git -C "$tmp/wt/detached-ahead" commit -q --allow-empty -m "not on main"
+# A commit only its reflog has, as it went back to main.
+git -C "$tmp/wt/detached-lost" commit -q --allow-empty -m "only in the reflog"
+git -C "$tmp/wt/detached-lost" checkout -q --detach main
 mkdir "$(git -C "$tmp/wt/rebasing" rev-parse --absolute-git-dir)/rebase-merge"
-touch -t 202601010000 "$tmp/wt/detached-on-main/.git" "$tmp/wt/detached-ahead/.git" "$tmp/wt/rebasing/.git"
+touch -t 202601010000 "$tmp/wt/detached-on-main/.git" "$tmp/wt/detached-ahead/.git" "$tmp/wt/detached-lost/.git" \
+	"$tmp/wt/rebasing/.git"
 
 # Worktrees whose folder is gone. Only a record that is old, whose parent folder is there and whose
 # commit a branch has, is removed.
@@ -154,9 +199,10 @@ mkdir "$tmp/away"
 mv "$tmp/wt/gone" "$tmp/wt/disk" "$tmp/wt/moved" "$tmp/wt/gone-locked" "$tmp/wt/gone-detached" "$tmp/away"
 recorded() { git -C "$repo" worktree list --porcelain | grep -q "^worktree $tmp/wt/$1$"; }
 
-removed="merged closed with?space rebuildable claude-cache nam stale-lock detached-on-main"
+removed="merged closed with?space rebuildable claude-cache nam stale-lock detached-on-main flagged-same amended"
 kept="open reopened no-pr moved-on untracked changed env-file local-keys build-env outer outer/build/inner"
 kept="$kept in-use named live-lock own-lock detached-ahead detached-new rebasing"
+kept="$kept build-tracked build-quoted build-nested flagged-changed submodule detached-lost named-second named-mount"
 
 fail() {
 	printf 'git-worktree-sweep: %s\n--- output\n%s\n' "$1" "$output" >&2
@@ -187,10 +233,37 @@ chmod +x "$tmp/blind-lsof/lsof"
 if output=$(PATH="$tmp/blind-lsof:$PATH" sh "$sweep" "$repo" 2>&1); then fail "ran with an lsof that sees nothing"; fi
 [ -d "$tmp/wt/merged" ] || fail "removed a worktree with an lsof that sees nothing"
 
-# gh failing: nothing is removed.
-output=$(FAKE_GH_FAIL=1 sh "$sweep" "$repo")
-[ -d "$tmp/wt/merged" ] || fail "removed a worktree while gh was failing"
-case $output in *"can't list its pull requests"*) ;; *) fail "didn't say why it skipped the repository" ;; esac
+# gh failing: no branch is removed, and what doesn't need gh still is.
+output=$(FAKE_GH_FAIL=1 sh "$sweep" --dry-run "$repo")
+case $output in *"would remove $tmp/wt/merged"*) fail "would remove a branch while gh was failing" ;; esac
+case $output in *"can't list its pull requests"*) ;; *) fail "didn't say why it skipped the branches" ;; esac
+case $output in *"would remove $tmp/wt/detached-on-main"*) ;; *) fail "skipped a detached worktree as gh failed" ;; esac
+case $output in *"would remove the record of $tmp/wt/gone "*) ;; *) fail "skipped a record as gh failed" ;; esac
+
+# Interrupted, it leaves no lock behind.
+FAKE_GH_HANG=1 perl -e 'setpgrp; exec @ARGV' sh "$sweep" --dry-run "$repo" >/dev/null 2>&1 &
+hung_pid=$!
+tries=0
+while ! ls "$tmp"/cache/git-worktree-sweep/*.lock >/dev/null 2>&1 && [ $tries -lt 100 ]; do
+	sleep 0.1
+	tries=$((tries + 1))
+done
+output=
+[ $tries -lt 100 ] || fail "took no lock"
+kill -TERM -- "-$hung_pid"
+wait "$hung_pid" 2>/dev/null || true
+tries=0
+while ls "$tmp"/cache/git-worktree-sweep/*.lock >/dev/null 2>&1; do
+	[ $tries -lt 50 ] || fail "left its lock when interrupted"
+	sleep 0.1
+	tries=$((tries + 1))
+done
+
+# A folder that isn't there is an error, and a link to a folder of repositories is followed.
+if output=$(sh "$sweep" "$tmp/nowhere" 2>&1); then fail "said nothing about a missing folder"; fi
+ln -s "$tmp" "$tmp/link"
+output=$(sh "$sweep" --dry-run "$tmp/link")
+case $output in *"would remove $tmp/wt/merged"*) ;; *) fail "found no repository through a link" ;; esac
 
 # A dry run removes nothing and names what it would remove.
 output=$(sh "$sweep" --dry-run "$tmp")
@@ -198,8 +271,9 @@ output=$(sh "$sweep" --dry-run "$tmp")
 case $output in *"would remove $tmp/wt/merged"*) ;; *) fail "the dry run didn't list the merged worktree" ;; esac
 recorded gone || fail "removed a record in a dry run"
 
-# A path inside a worktree sweeps its repository; the main checkout is never touched.
-output=$(sh "$sweep" "$tmp/wt/open")
+# A path inside a worktree sweeps its repository, that worktree too; the main checkout is never
+# touched.
+output=$(sh "$sweep" "$tmp/wt/merged")
 check
 [ -d "$repo/.git" ] || fail "removed the main checkout"
 case $output in *"kept $tmp/wt/untracked: uncommitted changes"*) ;; *) fail "didn't give the reason it kept a worktree" ;; esac
@@ -207,6 +281,9 @@ case $output in *"kept $tmp/wt/env-file: ignored files that may not rebuild (.en
 case $output in *"kept $tmp/wt/local-keys: ignored files that may not rebuild (.local/keys)"*) ;; *) fail "didn't name the file in an ignored folder" ;; esac
 git -C "$repo" show-ref -q --verify refs/heads/merged || fail "deleted a branch"
 case $output in *"review $tmp/wt/no-pr: "*) ;; *) fail "didn't ask for a review of a branch without a pull request" ;; esac
+for name in submodule detached-lost; do
+	case $output in *"review $tmp/wt/$name: "*) ;; *) fail "didn't ask for a review of $name" ;; esac
+done
 case $output in *"review $tmp/wt/detached-ahead: "*) ;; *) fail "didn't ask for a review of a detached commit" ;; esac
 case $output in *"kept the record of $tmp/wt/gone-locked: locked"*) ;; *) fail "didn't say a missing worktree is locked" ;; esac
 if recorded gone; then fail "kept the record of a worktree that is gone"; fi
@@ -214,6 +291,15 @@ git -C "$repo" show-ref -q --verify refs/heads/gone || fail "deleted the branch 
 for name in disk/unplugged moved gone-locked gone-detached; do
 	recorded "$name" || fail "removed the record of $name, which may come back"
 done
+
+# The record of a worktree moved today stays with relative paths too.
+git init -q -b main "$tmp/relative"
+git -C "$tmp/relative" commit -q --allow-empty -m first
+git -C "$tmp/relative" -c worktree.useRelativePaths=true worktree add -q -b rel "$tmp/wt/rel"
+mv "$tmp/wt/rel" "$tmp/away/rel"
+output=$(sh "$sweep" "$tmp/relative")
+git -C "$tmp/relative" worktree list --porcelain | grep -q "^worktree $tmp/wt/rel$" || fail "removed the record of a relative worktree"
+case $output in *"last two days"*) ;; *) fail "didn't recognize a relative record" ;; esac
 
 # A removal git can't finish is logged as a failure, not as a worktree it kept.
 pr stuck "$(new_worktree stuck)" MERGED
@@ -225,6 +311,7 @@ chmod 755 "$tmp/wt/stuck/node_modules/pkg"
 log="$tmp/home/Library/Logs/git-worktree-sweep.log"
 output=$(cat "$log")
 case $output in *"failed $tmp/wt/stuck"*) ;; *) fail "didn't log the failed removal" ;; esac
+recorded stuck || fail "dropped the record of a worktree it couldn't delete"
 case $output in *kept*) fail "--log logged the worktrees it kept" ;; esac
 
 # --enable writes a valid nightly job and loads it; --disable unloads and removes it. A job that
