@@ -292,6 +292,10 @@ for name in disk/unplugged moved gone-locked gone-detached; do
 	recorded "$name" || fail "removed the record of $name, which may come back"
 done
 
+# A repository without other worktrees is nothing to do, not a failure.
+git init -q -b main "$tmp/alone"
+output=$(sh "$sweep" "$tmp/alone") || fail "failed on a repository without worktrees"
+
 # The record of a worktree moved today stays with relative paths too.
 git init -q -b main "$tmp/relative"
 git -C "$tmp/relative" commit -q --allow-empty -m first
@@ -344,6 +348,10 @@ output=$(install_sweep) || fail "the installer failed"
 output=$(install_sweep) || fail "the installer failed the second time"
 [ -x "$installed" ] || fail "the installer didn't install the command"
 [ ! -e "$tmp/install/Library/LaunchAgents" ] || fail "installing enabled the nightly job"
+# chezmoi remembers a copy that was deleted, and would stop to ask about it.
+rm "$installed"
+output=$(install_sweep </dev/null) || fail "the installer didn't put back a deleted command"
+[ -x "$installed" ] || fail "the installer didn't put back a deleted command"
 echo '# local edit' >>"$installed"
 if output=$(install_sweep); then fail "the installer overwrote local edits"; fi
 grep -q '^# local edit$' "$installed" || fail "the installer lost local edits"

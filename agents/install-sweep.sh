@@ -22,4 +22,5 @@ if [ -e "$target" ] && ! cmp -s "$source" "$target"; then
 	fi
 fi
 mkdir -p "$HOME/.local/bin"
-chezmoi apply --no-tty --source "$PWD/sweep" "$target"
+# The checks above protect local edits. Without --force, chezmoi stops to ask when its last copy is gone.
+chezmoi apply --force --no-tty --source "$PWD/sweep" "$target"

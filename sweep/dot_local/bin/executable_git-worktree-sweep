@@ -381,7 +381,7 @@ sweep_repo() {
 		/^locked/ { lock = substr($0, 8); if (lock == "") lock = "locked" }
 		/^$/ { if (n > 1) printf "%s\t%s\t%s\t%s\n", path, head, branch, lock }
 	')
-	[ -n "$worktrees" ] || return
+	[ -n "$worktrees" ] || return 0
 	default=$(git -C "$repo" rev-parse -q --verify refs/remotes/origin/HEAD)
 	paths=$(printf '%s\n' "$worktrees" | cut -f1)
 	tab=$(printf '\t')
