@@ -17,6 +17,11 @@ Follow the repository's rules, toolchain and checks. Keep work focused on the re
   change. Stop retrying after two attempts without new evidence and report blockers together.
 - In Rex use its installed skill, or `rex skill show`. Keep background work out of focus.
   Stop processes you started when finished unless the user requested a persistent session.
+- Remove the containers, volumes, test images and temporary copies you created when a task ends,
+  including after a failure. Use `docker run --rm`. Give each task its own Compose project name
+  and end it with `docker compose -p <project> down --volumes --rmi local`, because removing
+  containers alone leaves their volumes behind. Never run this on a project you did not start,
+  and never prune Docker globally without the user's approval.
 
 ## Safety
 
