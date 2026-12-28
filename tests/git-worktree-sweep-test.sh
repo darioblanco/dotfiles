@@ -30,6 +30,12 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/gh" <<'EOF'
 #!/bin/sh
 [ -z "${FAKE_GH_HANG:-}" ] || exec sleep 100
+if [ -n "${FAKE_GH_STUCK:-}" ]; then
+	# Like the real gh, ignore SIGALRM, and leave a helper holding the output open.
+	trap '' ALRM
+	sleep 20 &
+	wait
+fi
 if [ -n "${FAKE_GH_FAIL:-}" ]; then
 	echo "gh: not logged in" >&2
 	exit 1
@@ -239,6 +245,14 @@ case $output in *"would remove $tmp/wt/merged"*) fail "would remove a branch whi
 case $output in *"can't list its pull requests"*) ;; *) fail "didn't say why it skipped the branches" ;; esac
 case $output in *"would remove $tmp/wt/detached-on-main"*) ;; *) fail "skipped a detached worktree as gh failed" ;; esac
 case $output in *"would remove the record of $tmp/wt/gone "*) ;; *) fail "skipped a record as gh failed" ;; esac
+
+# A gh that never answers is given up on. A copy with a short limit keeps the test fast.
+sed 's/within 30 gh/within 1 gh/' "$sweep" >"$tmp/short"
+began=$(date +%s)
+output=$(FAKE_GH_STUCK=1 sh "$tmp/short" --dry-run "$repo")
+[ $(($(date +%s) - began)) -lt 15 ] || fail "waited for a gh that never answers"
+case $output in *"can't list its pull requests"*) ;; *) fail "didn't say gh never answered" ;; esac
+case $output in *"would remove $tmp/wt/merged"*) fail "would remove a branch while gh was stuck" ;; esac
 
 # Interrupted, it leaves no lock behind.
 FAKE_GH_HANG=1 perl -e 'setpgrp; exec @ARGV' sh "$sweep" --dry-run "$repo" >/dev/null 2>&1 &
