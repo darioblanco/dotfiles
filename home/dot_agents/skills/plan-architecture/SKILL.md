@@ -14,6 +14,9 @@ defer decisions that require approval and continue independent work.
 
 - Read the relevant code, the repository's AGENTS.md and docs, and similar existing features.
   Follow the established patterns unless there is a reason not to, and say what it is.
+- If the repository has `docs/principles.md` or `docs/goals.md`, read them. Name the goal the
+  design serves and any principle it strains. Use `empirical-research` when the choice depends
+  on a claim nobody has tested.
 - If the request is ambiguous, group only the questions that materially change the design.
 
 ## The plan
