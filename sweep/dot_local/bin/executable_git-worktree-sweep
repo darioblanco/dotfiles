@@ -339,10 +339,23 @@ may_return() {
 		echo "it holds a commit that no branch has"
 }
 
+# Runs a command for at most $1 seconds. gh ignores SIGALRM, so a parent process has to kill it,
+# with what it started.
+within() {
+	perl -e '
+		my $limit = shift;
+		my $child = fork // exit 1;
+		if (!$child) { setpgrp; exec @ARGV or exit 127 }
+		$SIG{$_} = sub { kill KILL => -$child } for qw(ALRM HUP INT TERM);
+		alarm $limit;
+		1 while waitpid($child, 0) == -1 && $!{EINTR};
+		exit($? & 127 ? 1 : $? >> 8)' "$@"
+}
+
 # The state of the pull request of branch $1 at commit $2: open, merged, closed or nothing. Asked
 # per branch, as a list of every pull request would leave out the older ones. Fails if gh does.
 pull_request() {
-	prs=$(cd "$repo" && perl -e 'alarm 30; exec @ARGV or exit 1' gh pr list --head "$1" --state all \
+	prs=$(cd "$repo" && within 30 gh pr list --head "$1" --state all \
 		--limit 100 --json headRefOid,state --jq '.[] | [.headRefOid, .state] | @tsv' 2>/dev/null) || return
 	printf '%s\n' "$prs" | H=$2 awk -F'\t' '
 		$2 == "OPEN" { open = 1 }
