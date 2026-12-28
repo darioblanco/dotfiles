@@ -56,7 +56,11 @@ If the thresholds turned out wrong, say so and show both. Never move them quietl
 
 ## Who decides
 
-The owner decides. Commit to your recommendation before you know their choice, then record
-both where the project keeps decisions. That record shows how often they agree and where they
-don't. Decide alone only for the kinds of decision the owner has explicitly delegated. When an
-answer exposes a missing or wrong principle, propose the edit instead of working around it.
+Make reversible choices within the approved scope yourself: record the recommendation and carry
+it out. Anything else is the owner's decision, unless they have explicitly delegated that kind.
+Unattended, defer it and continue independent work.
+
+For the owner's decisions, commit to your recommendation before you know their choice, then
+record both where the project keeps decisions. That record shows how often they agree and where
+they don't. When an answer exposes a missing or wrong principle, propose the edit instead of
+working around it.
