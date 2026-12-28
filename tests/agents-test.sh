@@ -180,3 +180,12 @@ printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/agy"
 echo 'prefix_rule(pattern=["sample"], decision="allow")' >>"$HOME/.codex/rules/default.rules"
 if sh agents/doctor.sh >"$tmp/result"; then exit 1; fi
 grep -q default.rules "$tmp/result"
+# The doctor reports missing GitHub rules, and the preflight protects local edits to them.
+mv "$HOME/.codex/rules/github.rules" "$tmp/github.rules"
+if sh agents/doctor.sh >"$tmp/result"; then exit 1; fi
+grep -q github.rules "$tmp/result"
+mv "$tmp/github.rules" "$HOME/.codex/rules/github.rules"
+sh agents/install.sh --preflight
+echo '# local edit' >>"$HOME/.codex/rules/github.rules"
+if sh agents/install.sh --preflight 2>"$tmp/result"; then exit 1; fi
+grep -q github.rules "$tmp/result"

@@ -52,7 +52,7 @@ for base in .agents .claude .codex .gemini/config; do
 		printf 'Skill not from this repo: ~/%s\n' "$(printf '%s' "$base/skills/$name" | tr '[:cntrl:]' '?')"
 	done
 done
-for file in .codex/config.toml .codex/hooks.json .codex/rules/default.rules .codex/rules/safety.rules .claude/settings.json .gemini/antigravity-cli/settings.json; do
+for file in .codex/config.toml .codex/hooks.json .codex/rules/default.rules .codex/rules/safety.rules .codex/rules/github.rules .claude/settings.json .gemini/antigravity-cli/settings.json; do
 	chezmoi verify --source "$PWD" "$HOME/$file" >/dev/null 2>&1 || problem "$file (run make install-agents)"
 done
 if command -v rex >/dev/null; then

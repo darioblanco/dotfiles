@@ -1,0 +1,18 @@
+# Run GitHub traffic outside the sandbox, which has no network. The strictest match wins,
+# so the bans in safety.rules still apply.
+prefix_rule(pattern=["git", ["fetch", "pull", "push", "clone", "ls-remote", "submodule"]], decision="allow")
+prefix_rule(pattern=["git", "remote", ["update", "show", "prune"]], decision="allow")
+prefix_rule(pattern=["gh"], decision="allow")
+
+# Review these first.
+prefix_rule(pattern=["git", "push", ["--force", "-f", "--force-with-lease", "--mirror", "--delete", "-d"]], decision="prompt")
+prefix_rule(pattern=["gh", ["secret", "variable"]], decision="prompt")
+prefix_rule(pattern=["gh", "repo", ["delete", "edit", "archive", "rename"]], decision="prompt")
+prefix_rule(pattern=["gh", "release", ["create", "delete", "edit", "upload"]], decision="prompt")
+
+# Never print credentials, publish gists, add keys or install code.
+prefix_rule(pattern=["gh", "auth", ["token", "git-credential"]], decision="forbidden")
+prefix_rule(pattern=["gh", "auth", "status", ["-t", "--show-token"]], decision="forbidden")
+prefix_rule(pattern=["gh", ["gist", "ssh-key", "gpg-key"]], decision="forbidden")
+prefix_rule(pattern=["gh", "alias", ["set", "import"]], decision="forbidden")
+prefix_rule(pattern=["gh", ["extension", "extensions", "ext"], "install"], decision="forbidden")
