@@ -138,6 +138,15 @@ For Antigravity, use `rex skill show` in Rex. See the [Rex skill guide](https://
   approvals, automatic review and ChatGPT login. Applying resets generated allow entries
   in `default.rules` and ordinary saved tool approvals. Inspect custom profiles, other
   rules and integrations separately. An explicit local rule can still grant broad access.
+  The sandbox has no network, so a blocked command fails with `Could not resolve host`.
+  [GitHub rules](home/dot_codex/rules/github.rules) let everyday Git network commands and
+  `gh` subcommands run outside it with your credentials and without a prompt. `gh pr merge`,
+  printed tokens, gists, keys and `gh` extension installs stay blocked. Clones, downloads,
+  secrets, releases and repository changes get no grant.
+  These rules match only the start of a command, so they catch accidents and not every
+  spelling. `git push origin +main`, a later `--force`, `--upload-pack` and `gh api` writes
+  get through. Git hooks also run outside the sandbox, including hooks Codex can edit.
+  Protect your branches on GitHub, and don't use these rules in repositories you don't trust.
 - [Claude Code](home/dot_claude/modify_private_settings.json) requests Auto mode and
   enables the sandbox. Git and GitHub CLI commands run without a prompt (`Bash(git *)`,
   `Bash(gh *)`). It asks before a plain force push, an `--admin` merge, a release, and
@@ -174,12 +183,13 @@ project or managed rules apply, or how often a person answered a prompt.
 | Claude Code | Review user rules in `/permissions`. The installer unions the `permissions.allow`, `ask` and `deny` arrays in `~/.claude/settings.json`. |
 | Antigravity CLI | Edit the same arrays in `~/.gemini/antigravity-cli/settings.json`. The installer preserves them and adds credential denies. |
 
-Start with no extra grants. If a reviewed, repeatable read keeps interrupting work, first
-try a connected read tool or one structured query. Check the full scope of a rule before
-saving it. A command prefix can permit additional arguments. Avoid blanket approvals
-for shells, interpreters, package managers and authenticated API clients. Keep publishing
-and destructive operations behind their existing checks. Remove an exception in its native
-file when the task ends. Never commit those files or copy grants between clients.
+Beyond the Git and GitHub grants above, start with no extra grants. If a reviewed,
+repeatable read keeps interrupting work, first try a connected read tool or one
+structured query. Check the full scope of a rule before saving it. A command prefix can
+permit additional arguments. Avoid blanket approvals for shells, interpreters, package
+managers and authenticated API clients. Keep publishing and destructive operations
+behind their existing checks. Remove an exception in its native file when the task ends.
+Never commit those files or copy grants between clients.
 
 ### Optional weekly report
 

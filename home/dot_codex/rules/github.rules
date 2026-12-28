@@ -1,0 +1,21 @@
+# Run everyday GitHub traffic outside the sandbox, which has no network. The strictest match
+# wins, so the bans in safety.rules still apply. Name each subcommand: allowing all of `gh`
+# would let `gh -R owner/repo pr merge` and `gh auth status --hostname x --show-token` through.
+prefix_rule(pattern=["git", ["fetch", "pull", "push", "ls-remote"]], decision="allow")
+prefix_rule(pattern=["git", "remote", ["update", "show", "prune"]], decision="allow")
+prefix_rule(pattern=["git", "submodule", ["update", "status", "sync"]], decision="allow")
+prefix_rule(pattern=["gh", "pr", ["view", "list", "status", "diff", "checks", "create", "edit", "comment", "review", "ready", "close", "reopen", "checkout", "update-branch"]], decision="allow")
+prefix_rule(pattern=["gh", "issue", ["view", "list", "status", "create", "edit", "comment", "close", "reopen", "develop"]], decision="allow")
+prefix_rule(pattern=["gh", "run", ["view", "list", "watch", "rerun", "cancel"]], decision="allow")
+prefix_rule(pattern=["gh", ["workflow", "release", "repo", "label", "cache", "ruleset"], ["view", "list"]], decision="allow")
+prefix_rule(pattern=["gh", ["api", "search", "status"]], decision="allow")
+
+# Review a force push or a remote deletion first.
+prefix_rule(pattern=["git", "push", ["--force", "-f", "--force-with-lease", "--mirror", "--delete", "-d"]], decision="prompt")
+
+# Never print credentials, publish gists, add keys or install code.
+prefix_rule(pattern=["gh", "auth", ["token", "git-credential"]], decision="forbidden")
+prefix_rule(pattern=["gh", "auth", "status", ["-t", "--show-token"]], decision="forbidden")
+prefix_rule(pattern=["gh", ["gist", "ssh-key", "gpg-key"]], decision="forbidden")
+prefix_rule(pattern=["gh", "alias", ["set", "import"]], decision="forbidden")
+prefix_rule(pattern=["gh", ["extension", "extensions", "ext"], "install"], decision="forbidden")

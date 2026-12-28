@@ -26,7 +26,8 @@ check_link() {
 }
 # A first apply can silently replace files unknown to chezmoi.
 for source in home/dot_agents/AGENTS.md home/dot_agents/skills/*/SKILL.md \
-	home/dot_claude/rules/sandbox.md home/dot_codex/rules/safety.rules home/dot_claude/executable_statusline.sh; do
+	home/dot_claude/rules/sandbox.md home/dot_codex/rules/safety.rules home/dot_codex/rules/github.rules \
+	home/dot_claude/executable_statusline.sh; do
 	relative=${source#home/dot_}
 	file="$HOME/.${relative%/*}/${relative##*/}"
 	case "$file" in */executable_statusline.sh) file="$HOME/.claude/statusline.sh" ;; esac

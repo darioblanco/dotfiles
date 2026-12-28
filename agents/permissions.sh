@@ -9,7 +9,7 @@ fi
 rules="$HOME/.codex/rules"
 private=0
 for file in "$rules"/*.rules; do
-	case "$file" in "$rules/default.rules" | "$rules/safety.rules") continue ;; esac
+	case "$file" in "$rules/default.rules" | "$rules/safety.rules" | "$rules/github.rules") continue ;; esac
 	if [ -f "$file" ]; then private=$((private + 1)); fi
 done
 generated=0

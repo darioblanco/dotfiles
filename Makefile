@@ -58,6 +58,7 @@ permissions: ## count native user rules without printing their contents
 sandbox-report: ## count hosts and paths the Claude sandbox blocked (DAYS=30)
 	@sh claude/sandbox-report.sh
 
-check: lint ## lint, plus Ghostty config and agent skills validation (needs the apps)
+check: lint ## lint, plus Ghostty config, Codex rules and agent skills validation (needs the apps)
 	PATH="/Applications/Ghostty.app/Contents/MacOS:$$PATH" ghostty +validate-config --config-file=home/dot_config/ghostty/config
+	sh tests/codex-github-rules-test.sh
 	claude plugin validate home/dot_agents/skills
