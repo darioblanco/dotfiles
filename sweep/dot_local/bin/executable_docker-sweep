@@ -1,0 +1,163 @@
+#!/bin/sh
+# docker-sweep: removes what test containers leave behind in the local Docker, so it doesn't fill
+# the disk:
+# - unnamed volumes that no container has, whatever their age;
+# - images that no container has, running or stopped, downloaded or built over a week ago;
+# - build cache not used for a week.
+# Containers and named volumes always stay, and so do the images and volumes of a stopped container.
+# An image's age counts from its download in Docker's containerd image store, the default for new
+# installs. The older store counts from its build, so there a public image can go the night it was
+# pulled. Docker downloads it again when needed.
+#
+# Usage: docker-sweep [--dry-run] [--log]
+#        docker-sweep --enable | --disable
+#   --dry-run   list the unnamed volumes and show Docker's disk use, remove nothing. Docker can't
+#               preview the rest: "reclaimable" there also counts what is too new or named.
+#   --log       append to ~/Library/Logs/docker-sweep.log instead of printing.
+#   --enable    sweep every night at 03:30, or at the next wake, with --log.
+#   --disable   stop the nightly sweep.
+# Does nothing when Docker isn't running, and refuses a Docker on another machine. A virtual machine
+# that runs Docker gives the space back to macOS only when it trims its disk; Colima does so weekly.
+set -u
+
+dry_run=false
+log=
+age=168h
+unnamed=label=com.docker.volume.anonymous
+label=local.docker-sweep
+plist=$HOME/Library/LaunchAgents/$label.plist
+
+unschedule() {
+	launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
+	rm -f "$plist"
+}
+
+schedule() {
+	unschedule
+	mkdir -p "${plist%/*}" || return
+	cat >"$plist" <<'EOF' || return
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.docker-sweep</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin exec "$HOME/.local/bin/docker-sweep" --log</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>3</integer>
+		<key>Minute</key>
+		<integer>30</integer>
+	</dict>
+	<key>LowPriorityIO</key>
+	<true/>
+	<key>Nice</key>
+	<integer>10</integer>
+</dict>
+</plist>
+EOF
+	# bootout returns before the job is gone, so a bootstrap right after it can fail.
+	for _ in 1 2 3; do
+		launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null && return
+		sleep 1
+	done
+	rm -f "$plist"
+	echo "docker-sweep: couldn't load the nightly job into launchd" >&2
+	return 1
+}
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	--dry-run) dry_run=true ;;
+	--log) log=$HOME/Library/Logs/docker-sweep.log ;;
+	--enable)
+		schedule
+		exit
+		;;
+	--disable)
+		unschedule
+		exit
+		;;
+	-h | --help)
+		sed -n '2,/^set -u/{/^#/s/^# \{0,1\}//p;}' "$0"
+		exit 0
+		;;
+	*)
+		echo "docker-sweep: unknown argument $1" >&2
+		exit 64
+		;;
+	esac
+	shift
+done
+
+say() {
+	if [ -z "$log" ]; then
+		printf '%s\n' "$*"
+	else
+		mkdir -p "${log%/*}"
+		printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$log"
+	fi
+}
+
+# Runs a command for at most $1 seconds.
+within() {
+	perl -e 'alarm shift; exec @ARGV or exit 127' "$@"
+}
+
+host=${DOCKER_HOST:-$(within 30 docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)}
+case $host in
+unix://*) ;;
+"")
+	say "skipped: can't tell which Docker is in use"
+	exit 1
+	;;
+*)
+	say "skipped: Docker is on another machine"
+	exit 1
+	;;
+esac
+# Keep to the Docker just checked, even if the context changes meanwhile.
+DOCKER_HOST=$host
+export DOCKER_HOST
+if ! within 30 docker version >/dev/null 2>&1; then
+	say "skipped: Docker isn't running"
+	exit 0
+fi
+
+if $dry_run; then
+	within 30 docker volume ls --quiet --filter dangling=true --filter "$unnamed" | while IFS= read -r volume; do
+		say "would remove the unnamed volume $volume"
+	done
+	within 120 docker system df
+	exit
+fi
+
+failed=0
+# prune WHAT COMMAND...: runs one of Docker's prunes and reports the images it untagged and the
+# space it freed.
+prune() {
+	what=$1
+	shift
+	if output=$(within 1800 "$@" 2>&1); then
+		printf '%s\n' "$output" | sed -n 's/^untagged: //p' | while IFS= read -r image; do
+			say "removed the image $image"
+		done
+		freed=$(printf '%s\n' "$output" | sed -n 's/^Total[^:]*:[[:space:]]*//p')
+		say "$what: ${freed:-unknown size} freed"
+	else
+		say "failed to remove $what: $(printf '%s\n' "$output" | tail -n 1)"
+		failed=1
+	fi
+}
+
+# The label keeps named volumes safe with an older Docker too, whose prune took those as well.
+prune "unnamed volumes" docker volume prune --force --filter "$unnamed"
+prune "unused images" docker image prune --all --force --filter "until=$age"
+prune "build cache" docker builder prune --force --filter "until=$age"
+exit $failed

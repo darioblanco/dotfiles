@@ -1,9 +1,15 @@
 #!/bin/sh
-# Use a separate source tree. Normal dotfile updates never install or replace the sweep.
+# Install one sweep: git-worktree-sweep or docker-sweep.
+# Use a separate source tree. Normal dotfile updates never install or replace the sweeps.
 set -eu
 cd "$(dirname "$0")/.."
-source=sweep/dot_local/bin/executable_git-worktree-sweep
-target="$HOME/.local/bin/git-worktree-sweep"
+name=${1:-git-worktree-sweep}
+source=sweep/dot_local/bin/executable_$name
+target="$HOME/.local/bin/$name"
+if [ ! -f "$source" ]; then
+	echo "There is no sweep named $name." >&2
+	exit 64
+fi
 for path in .local .local/bin; do
 	if [ -L "$HOME/$path" ] || { [ -e "$HOME/$path" ] && [ ! -d "$HOME/$path" ]; }; then
 		echo "Resolve conflicting directories before installing the sweep." >&2

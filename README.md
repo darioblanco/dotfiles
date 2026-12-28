@@ -218,6 +218,24 @@ It then sweeps `~/Code` at 03:00 and logs to `~/Library/Logs/git-worktree-sweep.
 `review` are clean worktrees whose work isn't known to be on GitHub; decide those yourself. After
 updating the checkout, run `make install-sweep` again. Use `--disable` to stop.
 
+### Optional Docker sweep
+
+Test containers leave unnamed volumes, images and build cache behind. `docker-sweep` removes unnamed
+volumes that no container has, unused images downloaded or built over a week ago and build cache not
+used for a week. Containers and named volumes stay, and so does everything a stopped container still
+uses. With Docker's older image store, age counts from an image's build, so an unused public image
+can go the night it was pulled. Docker downloads it again when needed. It refuses a Docker on
+another machine.
+
+```sh
+make install-docker-sweep
+~/.local/bin/docker-sweep --dry-run
+~/.local/bin/docker-sweep --enable
+```
+
+It then runs at 03:30 and logs to `~/Library/Logs/docker-sweep.log`. After updating the checkout,
+run `make install-docker-sweep` again. Use `--disable` to stop.
+
 ## Optional personal dotfiles
 
 Return to the root of the dotfiles clone. To manage shell, SSH and Git settings too,
