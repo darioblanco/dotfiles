@@ -139,11 +139,14 @@ For Antigravity, use `rex skill show` in Rex. See the [Rex skill guide](https://
   in `default.rules` and ordinary saved tool approvals. Inspect custom profiles, other
   rules and integrations separately. An explicit local rule can still grant broad access.
   The sandbox has no network, so a blocked command fails with `Could not resolve host`.
-  [GitHub rules](home/dot_codex/rules/github.rules) let Git network commands and `gh` run
-  outside it with your credentials and without a prompt. Merges, printed tokens, gists,
-  keys and `gh` extensions stay blocked. Force pushes, secrets, releases and repository
-  changes are reviewed first. Rules match only the start of a command, so a later `--force`
-  or a `gh api` write gets through. Protect your branches on GitHub.
+  [GitHub rules](home/dot_codex/rules/github.rules) let everyday Git network commands and
+  `gh` subcommands run outside it with your credentials and without a prompt. `gh pr merge`,
+  printed tokens, gists, keys and `gh` extension installs stay blocked. Clones, downloads,
+  secrets, releases and repository changes get no grant.
+  These rules match only the start of a command, so they catch accidents and not every
+  spelling. `git push origin +main`, a later `--force`, `--upload-pack` and `gh api` writes
+  get through. Git hooks also run outside the sandbox, including hooks Codex can edit.
+  Protect your branches on GitHub, and don't use these rules in repositories you don't trust.
 - [Claude Code](home/dot_claude/modify_private_settings.json) requests Auto mode and
   enables the sandbox. Git and GitHub CLI commands run without a prompt (`Bash(git *)`,
   `Bash(gh *)`). It asks before a plain force push, an `--admin` merge, a release, and
