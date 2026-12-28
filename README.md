@@ -221,11 +221,11 @@ updating the checkout, run `make install-sweep` again. Use `--disable` to stop.
 ### Optional Docker sweep
 
 Test containers leave unnamed volumes, images and build cache behind. `docker-sweep` removes unnamed
-volumes that no container has, unused images downloaded or built over a week ago and build cache not
-used for a week. Containers and named volumes stay, and so does everything a stopped container still
-uses. With Docker's older image store, age counts from an image's build, so an unused public image
-can go the night it was pulled. Docker downloads it again when needed. It refuses a Docker on
-another machine.
+volumes that no container has, unused images over a week old and build cache not used for a week.
+Containers and named volumes stay, and so does everything a stopped container still uses. Docker
+decides an image's age, usually from when its name first appeared on the machine. Rebuilding under
+the same name doesn't reset it, so push or run a local image you want to keep. It refuses a Docker
+on another machine.
 
 ```sh
 make install-docker-sweep
@@ -233,7 +233,8 @@ make install-docker-sweep
 ~/.local/bin/docker-sweep --enable
 ```
 
-It then runs at 03:30 and logs to `~/Library/Logs/docker-sweep.log`. After updating the checkout,
+It then runs at 03:30 on the Docker that was in use when you enabled it, and logs to
+`~/Library/Logs/docker-sweep.log`. Enable it again after switching Docker. After updating the checkout,
 run `make install-docker-sweep` again. Use `--disable` to stop.
 
 ## Optional personal dotfiles

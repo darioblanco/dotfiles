@@ -6,7 +6,7 @@ sweep=sweep/dot_local/bin/executable_docker-sweep
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" CALLS="$tmp/calls" PATH="$tmp/bin:$PATH"
-unset DOCKER_HOST FAKE_DOWN FAKE_FAIL FAKE_ENDPOINT
+unset DOCKER_HOST BUILDX_BUILDER FAKE_DOWN FAKE_FAIL FAKE_ENDPOINT FAKE_HANG
 mkdir -p "$tmp/bin" "$HOME"
 fail() {
 	echo "docker-sweep test: $1" >&2
@@ -15,7 +15,13 @@ fail() {
 }
 cat >"$tmp/bin/docker" <<'EOF'
 #!/bin/sh
-echo "${DOCKER_HOST:-none} $*" >>"$CALLS"
+echo "${DOCKER_HOST:-none} ${BUILDX_BUILDER:-none} $*" >>"$CALLS"
+if [ -n "${FAKE_HANG:-}" ] && [ "$1" = builder ]; then
+	# Like the real docker, ignore SIGALRM, and leave a plugin holding the output open.
+	trap '' ALRM
+	sleep 20 &
+	wait
+fi
 case "$*" in
 "context inspect"*) echo "${FAKE_ENDPOINT-unix:///fake.sock}" ;;
 version) [ -z "${FAKE_DOWN:-}" ] ;;
@@ -52,9 +58,9 @@ run
 [ "$status" = 0 ] || fail "a sweep failed"
 grep prune "$CALLS" >"$tmp/prunes"
 diff - "$tmp/prunes" <<'EOF' || fail "unexpected removals"
-unix:///fake.sock volume prune --force --filter label=com.docker.volume.anonymous
-unix:///fake.sock image prune --all --force --filter until=168h
-unix:///fake.sock builder prune --force --filter until=168h
+unix:///fake.sock default volume prune --force --filter label=com.docker.volume.anonymous
+unix:///fake.sock default image prune --all --force --filter until=168h
+unix:///fake.sock default builder prune --force --filter until=168h
 EOF
 diff - "$tmp/out" <<'EOF' || fail "unexpected report"
 unnamed volumes: 5GB freed
@@ -89,6 +95,21 @@ run_with FAKE_DOWN=1
 no_prune "swept when Docker isn't running"
 grep -q "isn't running" "$tmp/out" || fail "didn't say Docker isn't running"
 
+# A Docker that hangs is given up on. A copy with a short limit keeps the test fast.
+sed 's/within 1800/within 1/' "$sweep" >"$tmp/short"
+real=$sweep
+sweep="$tmp/short"
+began=$(date +%s)
+run_with FAKE_HANG=1
+sweep=$real
+[ $(($(date +%s) - began)) -lt 10 ] || fail "waited for a Docker that hangs"
+[ "$status" = 1 ] || fail "hid a Docker that hangs"
+grep -q '^failed to remove build cache' "$tmp/out" || fail "didn't report a Docker that hangs"
+
+# A builder chosen elsewhere is not pruned.
+run_with BUILDX_BUILDER=team-remote
+grep -q '^unix:///fake.sock default builder prune' "$CALLS" || fail "pruned another builder"
+
 # One failure is reported and doesn't stop the rest.
 run_with FAKE_FAIL=1
 [ "$status" = 1 ] || fail "hid a failure"
@@ -119,10 +140,19 @@ run --enable
 no_prune "--enable swept"
 plutil -lint -s "$job" || fail "--enable wrote an invalid job"
 grep -q '/docker-sweep" --log<' "$job" || fail "the nightly job doesn't log"
+[ "$(plutil -extract EnvironmentVariables.DOCKER_HOST raw "$job")" = unix:///fake.sock ] ||
+	fail "the nightly job may sweep another Docker"
+case $(plutil -extract EnvironmentVariables.PATH raw "$job") in
+"$tmp/bin:"*) ;;
+*) fail "the nightly job may not find docker" ;;
+esac
 grep -q "^bootstrap gui/$(id -u) $job$" "$FAKE_LAUNCHCTL" || fail "--enable didn't load the job"
 run --disable
 [ ! -e "$job" ] || fail "--disable left the job"
 [ "$(tail -n 1 "$FAKE_LAUNCHCTL")" = "bootout gui/$(id -u)/local.docker-sweep" ] || fail "--disable didn't unload the job"
+run_with DOCKER_HOST=ssh://elsewhere --enable
+[ "$status" = 1 ] || fail "--enable accepted a remote Docker"
+[ ! -e "$job" ] || fail "--enable scheduled a remote Docker"
 run_with FAKE_LAUNCHCTL_FAIL=1 --enable
 [ "$status" = 1 ] || fail "--enable hid a launchd failure"
 [ ! -e "$job" ] || fail "--enable left a job launchd refused"
